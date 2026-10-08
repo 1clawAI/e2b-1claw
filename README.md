@@ -10,6 +10,21 @@ A terminal demo in three acts.
 3. **It dies with the sandbox.** The child agent is deleted, its token is revoked at once, and 1Claw's log shows what
    that sandbox's identity did.
 
+## What each side does
+
+| | E2B already does | 1Claw adds |
+|---|---|---|
+| Keep a key out of the sandbox | Stores it and adds it to outgoing requests at the network layer | Same for model calls (Shroud) and API calls (Execution Intents), from its vault |
+| Limit where the sandbox connects | An egress allowlist | No: 1Claw does not control the network |
+| Identity per sandbox | A signed workload token per sandbox | A child agent per sandbox: its own key, rights and audit trail |
+| Rules on what a call may do | Only which host gets the header | Per path, per call, spending caps, a person's approval |
+| Screen what the agent reads | No | 1Claw judges files and pages before the model sees them |
+| Revoke it | Kill the sandbox or change the secret | Delete the agent: its token dies everywhere, at once |
+
+**Not guaranteed yet.** To let 1Claw *use* a key for it, an agent needs permission to *read* it, so a hijacked agent
+can fetch that key through 1Claw. In this demo, E2B's egress lock is what stops a key from leaving. The missing piece
+is a 1Claw permission that lets an agent use a key without ever reading it.
+
 ## Run it
 
 ```bash

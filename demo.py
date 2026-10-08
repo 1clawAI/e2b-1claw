@@ -238,6 +238,32 @@ def act_three(user_token, vault, name, cid, token):
     con.print(table if events else "  [dim](no Shroud events yet; they can take a moment to appear)[/]")
 
 
+def preface():
+    """What each side does, stated plainly before anything runs."""
+    t = Table(show_header=True, header_style="bold", border_style="dim", padding=(0, 1), expand=True)
+    t.add_column("", style="bold", width=30)
+    t.add_column("E2B already does", ratio=1)
+    t.add_column("1Claw adds", ratio=1)
+    rows = [
+        ("Keep a key out of the sandbox", "Yes: stores it and adds it to outgoing requests at the network layer",
+         "Same for model calls (Shroud) and API calls (Execution Intents), from its vault"),
+        ("Limit where the sandbox connects", "Yes: an egress allowlist", "No: 1Claw does not control the network"),
+        ("Identity per sandbox", "A signed workload token per sandbox", "A child agent per sandbox: its own key, rights and audit trail"),
+        ("Rules on what a call may do", "Only which host gets the header", "Per path, per call, spending caps, a person's approval"),
+        ("Screen what the agent reads", "No", "Yes: 1Claw judges files and pages before the model sees them"),
+        ("Revoke it", "Kill the sandbox or change the secret", "Delete the agent: its token dies everywhere, at once"),
+    ]
+    for r in rows:
+        t.add_row(*r)
+    con.print(t)
+    con.print(Panel(
+        "[bold]Not guaranteed yet.[/] To let 1Claw [italic]use[/] a key for it, an agent needs permission to [italic]read[/] it, so a\n"
+        "hijacked agent can fetch that key through 1Claw. 1Claw also returned a key to the agent when an API echoed it\n"
+        "back. Here E2B's egress lock is what stops a key from leaving. The missing piece is a 1Claw permission\n"
+        "that lets an agent use a key without ever reading it.",
+        border_style="yellow", title="Honest limits", padding=(0, 1)))
+
+
 def main():
     e2b_key = os.environ.get("E2B_API_KEY") or env_file(Path.home() / ".config/e2b.env").get("E2B_API_KEY")
     if not e2b_key:
@@ -256,6 +282,8 @@ def main():
 
     con.print(Panel.fit(Text.assemble(("1Claw × E2B\n", f"bold {ACCENT}"), ("An agent in a sandbox that holds no keys", "bold")),
                         border_style=ACCENT, padding=(1, 4)))
+    preface()
+    pause("Act 1")
     act_one(Sandbox)
     pause("Act 2")
     name, cid, token = act_two(Sandbox, Secret, user_token, parent["PARENT_ID"], parent["VAULT_ID"])
