@@ -87,8 +87,14 @@ def shell(sbx, cmd, label=None, **kw):
     except Exception as e:  # noqa: BLE001  a non-zero exit raises in the SDK; show it like a shell would
         out, code = str(getattr(e, "stdout", "") or "") + str(getattr(e, "stderr", "") or e), getattr(e, "exit_code", 1)
     for line in (out.strip() or "(no output)").splitlines()[:12]:
-        con.print(f"    {line}", highlight=False)
+        con.print(f"    {mask(line)}", highlight=False)
     return out, code
+
+
+def mask(line):
+    """Never put a live credential on screen: show the start of anything token-shaped."""
+    import re  # noqa: PLC0415
+    return re.sub(r"(eyJ[\w-]{6})[\w.-]{20,}", r"\1…  (a 1Claw token, hidden)", line)
 
 
 def upload(sbx, local_dir, remote_dir):
@@ -145,7 +151,7 @@ def start_guarded_sandbox(Sandbox, Secret, cid, token):
         Secret.create(secret_name, token)
         auth = [{"transform": {"headers": {"Authorization": f"Bearer {Secret.fill(secret_name)}"}}}]
         sbx = Sandbox.create(envs={"ONECLAW_AGENT_ID": cid}, timeout=600, network={
-            "allow_out": ["api.1claw.co", "shroud.1claw.co"],
+            "allow_out": ["api.1claw.co", "shroud.1claw.co"], "deny_out": lambda ctx: [ctx.all_traffic],
             "rules": {"api.1claw.co": auth, "shroud.1claw.co": auth}})
         return sbx, "network", secret_name
     except Exception as e:  # noqa: BLE001
