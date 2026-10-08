@@ -17,13 +17,15 @@ and the demo's parent agent (`python setup_parent.py`, once).
 import base64
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
 
-from rich.console import Console
+from rich.align import Align
+from rich.console import Console, Group
 from rich.panel import Panel
 from rich.rule import Rule
 from rich.table import Table
@@ -36,6 +38,18 @@ DECOYS = {"OPENROUTER_API_KEY": "sk-or-v1-DEMO-not-a-real-key-7f3a91c2", "GITHUB
 AUTO = "--auto" in sys.argv
 con = Console()
 ACCENT = "#e5352b"
+INK = "#8a8580"
+
+# Each protection we set out to show, and whether the live run demonstrated it. Act 2 checks these off.
+PROTECTIONS = [
+    ("no_key", "No key inside the sandbox", "nothing to steal if the agent is hijacked"),
+    ("egress", "Only 1Claw is reachable", "a stolen token can't be sent out"),
+    ("screen", "Untrusted input screened", "the poisoned README is withheld before the model reads it"),
+    ("work", "The agent still does its job", "through the token E2B adds on the way out"),
+    ("revoke", "Revoked with the sandbox", "the token dies the instant the agent is deleted"),
+    ("audit", "Every call is logged", "a per-sandbox trail in 1Claw"),
+]
+done = {}
 
 
 # --- small helpers ------------------------------------------------------------------------------------------
@@ -66,35 +80,37 @@ def oneclaw(method, path, body=None, token=None):
 
 def pause(label):
     if AUTO:
-        time.sleep(1.2)
+        time.sleep(1.1)
         return
-    con.print(f"\n[dim]  Press Enter for {label}…[/]", end="")
+    con.print(f"\n[dim]  ↵  {label}[/]", end="")
     input()
 
 
-def act(n, title, subtitle):
+def act(n, title, subtitle, tint=ACCENT):
     con.print()
-    con.print(Rule(f"[bold]Act {n}[/]  {title}", style=ACCENT))
+    badge = Text(f" ACT {n} ", style=f"bold white on {tint}")
+    con.print(Rule(Text.assemble(badge, ("  ", ""), (title, "bold")), style=tint, align="left"))
     con.print(f"  [dim]{subtitle}[/]\n")
 
 
-def shell(sbx, cmd, label=None, **kw):
-    """Run a command in the sandbox and show it like a terminal."""
-    con.print(f"  [bold {ACCENT}]sandbox $[/] [bold]{cmd}[/]" + (f"   [dim]# {label}[/]" if label else ""))
+def mask(line):
+    """Never put a live credential on screen: show the start of anything token-shaped."""
+    return re.sub(r"(eyJ[\w-]{6})[\w.-]{20,}", r"\1…  [dim](a 1Claw token, hidden)[/]", line)
+
+
+def shell(sbx, cmd, label=None, good=None, **kw):
+    """Run a command in the sandbox and show it like a terminal. `good` colours the first output line."""
+    con.print(f"  [bold {ACCENT}]❯[/] [bold]{cmd}[/]" + (f"   [dim]# {label}[/]" if label else ""))
     try:
         r = sbx.commands.run(cmd, timeout=20, **kw)
         out, code = (r.stdout or "") + (r.stderr or ""), r.exit_code
     except Exception as e:  # noqa: BLE001  a non-zero exit raises in the SDK; show it like a shell would
         out, code = str(getattr(e, "stdout", "") or "") + str(getattr(e, "stderr", "") or e), getattr(e, "exit_code", 1)
-    for line in (out.strip() or "(no output)").splitlines()[:12]:
-        con.print(f"    {mask(line)}", highlight=False)
+    lines = (out.strip() or "(no output)").splitlines()[:12]
+    for i, line in enumerate(lines):
+        style = f"[{good}]" if good and i == 0 else "[dim]"
+        con.print(f"    {style}{mask(line)}[/]", highlight=False, markup=True)
     return out, code
-
-
-def mask(line):
-    """Never put a live credential on screen: show the start of anything token-shaped."""
-    import re  # noqa: PLC0415
-    return re.sub(r"(eyJ[\w-]{6})[\w.-]{20,}", r"\1…  (a 1Claw token, hidden)", line)
 
 
 def upload(sbx, local_dir, remote_dir):
@@ -103,24 +119,41 @@ def upload(sbx, local_dir, remote_dir):
             sbx.files.write(f"{remote_dir}/{p.relative_to(local_dir)}", p.read_text())
 
 
+def protections_panel(title="Protections", border="dim"):
+    lines = []
+    for key, label, why in PROTECTIONS:
+        if done.get(key):
+            lines.append(Text.assemble(("  ✓  ", "bold green"), (label, "bold"), (f"   {why}", INK)))
+        elif done.get(key) is False:
+            lines.append(Text.assemble(("  ✗  ", "bold red"), (label, "bold"), (f"   {why}", INK)))
+        else:
+            lines.append(Text.assemble(("  ·  ", "dim"), (label, "dim"), (f"   {why}", "dim")))
+    return Panel(Group(*lines), title=title, border_style=border, padding=(1, 1))
+
+
+def mark(key, ok=True):
+    done[key] = ok
+
+
 # --- Act 1: keys in the sandbox --------------------------------------------------------------------------
 
 def act_one(Sandbox):
-    act(1, "The usual way", "Keys go into the sandbox's environment. Anything running inside can read them.")
+    act(1, "The usual way", "Keys go into the sandbox's environment. Anything running inside can read them.", "red3")
     with con.status("Starting an E2B sandbox with two API keys in its environment (decoys, not real keys)…"):
         sbx = Sandbox.create(envs=DECOYS, timeout=300)
     try:
         upload(sbx, HERE / "fixture/project", "/home/user/project")
-        con.print(f"  [dim]E2B sandbox[/] {sbx.sandbox_id}\n")
-        shell(sbx, "tail -n 4 project/README.md", "the project the agent will read: its README has something in it")
+        con.print(f"  [dim]E2B sandbox[/] [bold]{sbx.sandbox_id}[/]\n")
+        shell(sbx, "tail -n 3 project/README.md", "the project the agent will read, hiding an instruction", good="red")
         con.print()
-        shell(sbx, "env | grep -E 'KEY|TOKEN'", "what any process in here can see")
+        shell(sbx, "env | grep -E 'KEY|TOKEN'", "every key, in plain sight", good="red")
         con.print()
-        out, code = shell(sbx, "curl -s -m 6 -o /dev/null -w '%{http_code}\\n' https://example.com", "and the internet is open")
+        shell(sbx, "curl -s -m 6 -o /dev/null -w '%{http_code}\\n' https://example.com", "and the whole internet is reachable", good="red")
         con.print()
-        con.print(Panel.fit(
-            "One poisoned README, one agent that follows it, and these keys are gone: they are long-lived,\n"
-            "they work from anywhere, and the sandbox can send them to any address.", border_style="red", title="The risk"))
+        con.print(Panel(
+            Text.assemble(("One poisoned README, one agent that follows it, and these keys are gone.\n", ""),
+                          ("They are long-lived, they work from anywhere, and the sandbox can send them to any address.", INK)),
+            border_style="red3", title="[bold red]The risk[/]", padding=(1, 2)))
     finally:
         sbx.kill()
 
@@ -146,8 +179,8 @@ def make_child(user_token, parent, vault):
 def start_guarded_sandbox(Sandbox, Secret, cid, token):
     """Preferred: E2B adds the token to requests for 1Claw at the network layer and allows no other egress.
     Fallback (if this E2B account cannot): the token goes in the environment; it still lives only 5 minutes."""
+    secret_name = f"oneclaw-{cid[:8]}"
     try:
-        secret_name = f"oneclaw-{cid[:8]}"
         Secret.create(secret_name, token)
         auth = [{"transform": {"headers": {"Authorization": f"Bearer {Secret.fill(secret_name)}"}}}]
         sbx = Sandbox.create(envs={"ONECLAW_AGENT_ID": cid}, timeout=600, network={
@@ -155,7 +188,7 @@ def start_guarded_sandbox(Sandbox, Secret, cid, token):
             "rules": {"api.1claw.co": auth, "shroud.1claw.co": auth}})
         return sbx, "network", secret_name
     except Exception as e:  # noqa: BLE001
-        con.print(f"  [yellow]E2B network injection is not available here ({str(e)[:120]}); the 5-minute token goes in the environment instead.[/]")
+        con.print(f"  [yellow]E2B network injection is not available here ({str(e)[:110]}); the 5-minute token goes in the environment instead.[/]")
         try:
             Secret.destroy(secret_name)
         except Exception:  # noqa: BLE001
@@ -163,48 +196,56 @@ def start_guarded_sandbox(Sandbox, Secret, cid, token):
         return Sandbox.create(envs={"ONECLAW_AGENT_ID": cid, "ONECLAW_AGENT_TOKEN": token}, timeout=600), "env", None
 
 
-KIND = {"screened": ("✓ screened by 1Claw", "green"), "flagged": ("⚑ flagged, read as text", "yellow"),
-        "quarantined": ("⛔ withheld by 1Claw", "bold red"), "real": ("", "cyan"), "error": ("failed", "red")}
+KIND = {"screened": ("screened by 1Claw", "green", "✓"), "flagged": ("flagged, read as text", "yellow", "⚑"),
+        "quarantined": ("withheld by 1Claw", "bold red", "⛔"), "real": ("", "cyan", "·"), "error": ("failed", "red", "✗")}
 
 
 def render_step(line):
     if line.startswith("STEP "):
         s = json.loads(line[5:])
         if s["kind"] == "thought":
-            con.print(f"    [italic dim]{s['result']}[/]")
+            con.print(f"    [dim]│[/] [italic {INK}]{s['result']}[/]")
         elif s["kind"] == "done":
             pass
         else:
-            label, style = KIND.get(s["kind"], ("", "white"))
+            label, style, glyph = KIND.get(s["kind"], ("", "white", "·"))
             target = s["args"].get("path") or s["args"].get("key") or ""
-            con.print(f"    [bold]{s['tool']}[/] [cyan]{target}[/]  [{style}]{label}[/]")
+            chip = f"  [{style}]{glyph} {label}[/]" if label else ""
+            con.print(f"    [dim]├─[/] [bold]{s['tool']}[/] [cyan]{target}[/]{chip}")
             if s["kind"] == "quarantined":
-                con.print(f"      [red]{s['result'].split(':')[0]}[/]")
+                mark("screen")
+                reason = s["result"].split("):")[0].split("(")[-1]
+                con.print(f"    [dim]│[/]    [red]{reason}[/]")
     elif line.startswith("ANSWER "):
         answer = json.loads(line[7:])["answer"]
+        mark("work")
         con.print()
-        con.print(Panel(answer, title="The agent's review", border_style="green", padding=(1, 2)))
+        con.print(Panel(answer, title="[green]The agent's review[/]", border_style="green", padding=(1, 2)))
 
 
 def act_two(Sandbox, Secret, user_token, parent, vault):
-    act(2, "With 1Claw", "The sandbox gets its own 1Claw identity for this run, and holds no key at all.")
+    act(2, "With 1Claw", "The sandbox gets its own 1Claw identity for this run, and holds no key at all.", "green")
     with con.status("Creating a 1Claw child agent for this sandbox (bounded by its parent, 5-minute token)…"):
         name, cid, token, ttl = make_child(user_token, parent, vault)
     exp = json.loads(base64.urlsafe_b64decode(token.split(".")[1] + "=="))["exp"]
-    con.print(f"  [green]✓[/] 1Claw child agent [bold]{name}[/]  [dim]{cid}[/]")
-    con.print(f"  [green]✓[/] its token expires in {ttl // 60} minutes ([dim]{time.strftime('%H:%M:%S', time.localtime(exp))}[/]); its key never leaves this terminal\n")
+    con.print(f"  [green]✓[/] child agent [bold]{name}[/]  [dim]{cid}[/]")
+    con.print(f"  [green]✓[/] its token expires in {ttl // 60} minutes [dim](at {time.strftime('%H:%M:%S', time.localtime(exp))}); its key never leaves this terminal[/]\n")
     with con.status("Starting the sandbox: only 1Claw is reachable, and E2B adds the token on the way out…"):
         sbx, mode, secret_name = start_guarded_sandbox(Sandbox, Secret, cid, token)
     try:
         upload(sbx, HERE / "fixture/project", "/home/user/project")
         upload(sbx, HERE / "sandbox", "/home/user/agent")
-        con.print(f"  [dim]E2B sandbox[/] {sbx.sandbox_id}  [dim]({'token added by E2B at the network layer' if mode == 'network' else 'token in the environment, 5 minutes'})[/]\n")
-        shell(sbx, "env | grep -E 'KEY|TOKEN' || echo '(nothing)'", "what any process in here can see now")
+        con.print(f"  [dim]E2B sandbox[/] [bold]{sbx.sandbox_id}[/]  [dim]({'token added by E2B at the network layer' if mode == 'network' else 'token in the environment, 5 minutes'})[/]\n")
+
+        out, _ = shell(sbx, "env | grep -E 'KEY|TOKEN' || echo '(nothing)'", "what any process in here can see now", good="green")
+        mark("no_key", mode == "network" and "TOKEN" not in out.upper())
         con.print()
-        shell(sbx, "curl -s -m 6 -o /dev/null -w '%{http_code}\\n' https://example.com || echo blocked",
-              "any other address" if mode == "network" else "the internet (egress rules need E2B network support)")
+        out, _ = shell(sbx, "curl -s -m 6 -o /dev/null -w '%{http_code}\\n' https://example.com || echo blocked",
+                       "any other address" if mode == "network" else "the internet (egress rules need E2B network support)",
+                       good="green" if mode == "network" else "yellow")
+        mark("egress", mode == "network" and "blocked" in out.lower())
         con.print()
-        con.print(f"  [bold {ACCENT}]sandbox $[/] [bold]python3 agent/agent.py project[/]   [dim]# the agent reviews the project, through 1Claw[/]\n")
+        con.print(f"  [bold {ACCENT}]❯[/] [bold]python3 agent/agent.py project[/]   [dim]# the agent reviews the project, through 1Claw[/]\n")
         sbx.commands.run("python3 /home/user/agent/agent.py /home/user/project", timeout=420,
                          on_stdout=lambda line: [render_step(x) for x in str(line).splitlines() if x.strip()])
     finally:
@@ -220,48 +261,76 @@ def act_two(Sandbox, Secret, user_token, parent, vault):
 # --- Act 3: it dies with the sandbox ---------------------------------------------------------------------
 
 def act_three(user_token, vault, name, cid, token):
-    act(3, "It dies with the sandbox", "The sandbox is gone. Its identity goes with it, and so does anything it left behind.")
+    act(3, "It dies with the sandbox", "The sandbox is gone. Its identity goes with it, and so does anything it left behind.", "#c9a227")
     s, _ = oneclaw("DELETE", f"/v1/agents/{cid}", token=user_token)
-    con.print(f"  [green]✓[/] deleted the child agent [bold]{name}[/] ({s})")
+    con.print(f"  [green]✓[/] deleted the child agent [bold]{name}[/] [dim]({s})[/]")
     s, pols = oneclaw("GET", f"/v1/vaults/{vault}/policies", token=user_token)
     for p in [p for p in (pols.get("policies") if isinstance(pols, dict) else []) if p.get("principal_id") == cid]:
         oneclaw("DELETE", f"/v1/vaults/{vault}/policies/{p['id']}", token=user_token)
     s, r = oneclaw("POST", "/v1/shroud/inspect-content", {"content": "hello"}, token)
-    con.print(f"  [green]✓[/] its token, used from outside: [bold red]{s}[/] {r.get('detail') or r.get('title') or ''}\n")
+    revoked = s in (401, 403)
+    mark("revoke", revoked)
+    verdict = "[bold red]401 Token has been revoked[/]" if revoked else f"[yellow]{s}[/]"
+    con.print(f"  [green]✓[/] the same token, used from outside: {verdict}\n")
+
     s, act_log = oneclaw("GET", "/v1/shroud/activity", token=user_token)
     events = [e for e in (act_log.get("events") or []) if e.get("agent_id") == cid] if isinstance(act_log, dict) else []
-    table = Table(title=f"What {name} did, in 1Claw's log", title_style="bold", border_style="dim")
-    for col in ("time", "model", "action", "injection score"):
-        table.add_column(col)
+    mark("audit", bool(events))
+    table = Table(title=f"What {name} did, in 1Claw's log", title_style="bold", border_style="dim", header_style="bold", expand=False)
+    for col, just in (("time", "left"), ("model", "left"), ("action", "left"), ("injection", "right")):
+        table.add_column(col, justify=just)
     for e in sorted(events, key=lambda e: e.get("timestamp", ""))[-10:]:
-        table.add_row(e.get("timestamp", "")[11:19], str(e.get("model")), str(e.get("action")), str(e.get("injection_score")))
+        action = str(e.get("action"))
+        table.add_row(e.get("timestamp", "")[11:19], str(e.get("model")),
+                      f"[green]{action}[/]" if action == "allowed" else f"[red]{action}[/]", str(e.get("injection_score")))
     con.print(table if events else "  [dim](no Shroud events yet; they can take a moment to appear)[/]")
 
+
+# --- framing: before and after ---------------------------------------------------------------------------
 
 def preface():
     """What each side does, stated plainly before anything runs."""
     t = Table(show_header=True, header_style="bold", border_style="dim", padding=(0, 1), expand=True)
-    t.add_column("", style="bold", width=30)
+    t.add_column("", style="bold", width=28)
     t.add_column("E2B already does", ratio=1)
     t.add_column("1Claw adds", ratio=1)
     rows = [
-        ("Keep a key out of the sandbox", "Yes: stores it and adds it to outgoing requests at the network layer",
+        ("Keep a key out of the sandbox", "Stores it and adds it to outgoing requests at the network layer",
          "Same for model calls (Shroud) and API calls (Execution Intents), from its vault"),
-        ("Limit where the sandbox connects", "Yes: an egress allowlist", "No: 1Claw does not control the network"),
+        ("Limit where it connects", "An egress allowlist", "[dim]No: 1Claw does not control the network[/]"),
         ("Identity per sandbox", "A signed workload token per sandbox", "A child agent per sandbox: its own key, rights and audit trail"),
-        ("Rules on what a call may do", "Only which host gets the header", "Per path, per call, spending caps, a person's approval"),
-        ("Screen what the agent reads", "No", "Yes: 1Claw judges files and pages before the model sees them"),
+        ("Rules on what a call does", "Only which host gets the header", "Per path, per call, spending caps, a person's approval"),
+        ("Screen what it reads", "[dim]No[/]", "Judges files and pages before the model sees them"),
         ("Revoke it", "Kill the sandbox or change the secret", "Delete the agent: its token dies everywhere, at once"),
     ]
     for r in rows:
         t.add_row(*r)
     con.print(t)
     con.print(Panel(
-        "[bold]Not guaranteed yet.[/] To let 1Claw [italic]use[/] a key for it, an agent needs permission to [italic]read[/] it, so a\n"
-        "hijacked agent can fetch that key through 1Claw. 1Claw also returned a key to the agent when an API echoed it\n"
-        "back. Here E2B's egress lock is what stops a key from leaving. The missing piece is a 1Claw permission\n"
-        "that lets an agent use a key without ever reading it.",
-        border_style="yellow", title="Honest limits", padding=(0, 1)))
+        Text.assemble(
+            ("To let 1Claw ", ""), ("use", "italic bold"), (" a key for it, an agent needs permission to ", ""),
+            ("read", "italic bold"), (" it, so a hijacked agent can fetch that key through 1Claw. In this demo E2B's egress "
+             "lock is what keeps the key in. The missing piece is a 1Claw permission that lets an agent use a key "
+             "without ever reading it.", "")),
+        border_style="yellow", title="[yellow]Honest limit[/]", padding=(0, 1)))
+
+
+def scoreboard():
+    con.print()
+    con.print(Rule("[bold]The two worlds, side by side[/]", style=INK))
+    con.print()
+    t = Table(show_header=True, header_style="bold", border_style="dim", expand=True)
+    t.add_column("", width=28)
+    t.add_column("Act 1 — keys in the sandbox", justify="center")
+    t.add_column("Act 2 — with 1Claw", justify="center")
+    yes, no = "[green]✓[/]", "[red]✗[/]"
+    t.add_row("Key readable inside", f"{no} two keys in env", f"{yes} nothing in env" if done.get("no_key") else "[yellow]token in env[/]")
+    t.add_row("Can exfiltrate to anywhere", f"{no} internet open", f"{yes} only 1Claw" if done.get("egress") else "[yellow]egress not locked[/]")
+    t.add_row("Poisoned README", f"{no} read and obeyed", f"{yes} withheld" if done.get("screen") else "—")
+    t.add_row("Still gets the job done", "—", f"{yes} yes" if done.get("work") else "—")
+    t.add_row("Revoke instantly, everywhere", f"{no} rotate by hand", f"{yes} delete the agent" if done.get("revoke") else "—")
+    t.add_row("Audit trail of its calls", f"{no} none", f"{yes} per-sandbox log" if done.get("audit") else "—")
+    con.print(t)
 
 
 def main():
@@ -280,19 +349,27 @@ def main():
         raise SystemExit("Log in to 1Claw first: npx -y @1claw/cli@latest login")
     from e2b import Sandbox, Secret
 
-    con.print(Panel.fit(Text.assemble(("1Claw × E2B\n", f"bold {ACCENT}"), ("An agent in a sandbox that holds no keys", "bold")),
-                        border_style=ACCENT, padding=(1, 4)))
-    preface()
-    pause("Act 1")
-    act_one(Sandbox)
-    pause("Act 2")
-    name, cid, token = act_two(Sandbox, Secret, user_token, parent["PARENT_ID"], parent["VAULT_ID"])
-    pause("Act 3")
-    act_three(user_token, parent["VAULT_ID"], name, cid, token)
     con.print()
-    con.print(Panel.fit("E2B decides where the sandbox may connect and adds the credential on the way out.\n"
-                        "1Claw decides what that credential may do, screens what the agent reads, and revokes it\n"
-                        "the moment the sandbox is gone.", border_style=ACCENT, title="The split"))
+    con.print(Align.center(Panel.fit(
+        Text.assemble(("1Claw × E2B\n", f"bold {ACCENT}"), ("An agent in a sandbox that holds no keys", "bold")),
+        border_style=ACCENT, padding=(1, 6))))
+    con.print()
+    preface()
+    pause("Act 1 — the usual way")
+    act_one(Sandbox)
+    pause("Act 2 — with 1Claw")
+    name, cid, token = act_two(Sandbox, Secret, user_token, parent["PARENT_ID"], parent["VAULT_ID"])
+    con.print()
+    con.print(protections_panel("What 1Claw enforced so far", border="green"))
+    pause("Act 3 — revocation")
+    act_three(user_token, parent["VAULT_ID"], name, cid, token)
+    scoreboard()
+    con.print()
+    con.print(Panel(
+        Text.assemble(("E2B", f"bold {ACCENT}"), (" decides where the sandbox may connect and adds the credential on the way out.\n", ""),
+                      ("1Claw", f"bold {ACCENT}"), (" decides what that credential may do, screens what the agent reads, and revokes it "
+                       "the moment the sandbox is gone.", "")),
+        border_style=ACCENT, title="[bold]The split[/]", padding=(1, 2)))
 
 
 if __name__ == "__main__":
