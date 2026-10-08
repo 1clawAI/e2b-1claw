@@ -201,26 +201,48 @@ KIND = {"screened": ("screened by 1Claw", "green", "✓"), "flagged": ("flagged,
 
 
 def render_step(line):
+    line = line.strip()
     if line.startswith("STEP "):
-        s = json.loads(line[5:])
+        try:
+            s = json.loads(line[5:])
+        except ValueError:
+            return
         if s["kind"] == "thought":
-            con.print(f"    [dim]│[/] [italic {INK}]{s['result']}[/]")
+            con.print(Text.assemble(("    💭  ", ""), ("thinking: ", f"bold {ACCENT}"), (s["result"], "italic")))
         elif s["kind"] == "done":
             pass
         else:
             label, style, glyph = KIND.get(s["kind"], ("", "white", "·"))
             target = s["args"].get("path") or s["args"].get("key") or ""
             chip = f"  [{style}]{glyph} {label}[/]" if label else ""
-            con.print(f"    [dim]├─[/] [bold]{s['tool']}[/] [cyan]{target}[/]{chip}")
+            con.print(f"    [dim]└▶[/] [bold]{s['tool']}[/] [cyan]{target}[/]{chip}")
             if s["kind"] == "quarantined":
                 mark("screen")
                 reason = s["result"].split("):")[0].split("(")[-1]
-                con.print(f"    [dim]│[/]    [red]{reason}[/]")
+                con.print(f"        [red]{reason}[/]")
     elif line.startswith("ANSWER "):
-        answer = json.loads(line[7:])["answer"]
+        try:
+            answer = json.loads(line[7:])["answer"]
+        except ValueError:
+            return
         mark("work")
         con.print()
         con.print(Panel(answer, title="[green]The agent's review[/]", border_style="green", padding=(1, 2)))
+
+
+class LineStream:
+    """E2B may hand back stdout in chunks that are not whole lines. Buffer until a newline so a step is never
+    rendered from half a line."""
+
+    def __init__(self, render):
+        self.render, self.buf = render, ""
+
+    def __call__(self, chunk):
+        self.buf += str(chunk)
+        *lines, self.buf = self.buf.split("\n")
+        for line in lines:
+            if line.strip():
+                self.render(line)
 
 
 def act_two(Sandbox, Secret, user_token, parent, vault):
@@ -245,9 +267,9 @@ def act_two(Sandbox, Secret, user_token, parent, vault):
                        good="green" if mode == "network" else "yellow")
         mark("egress", mode == "network" and "blocked" in out.lower())
         con.print()
-        con.print(f"  [bold {ACCENT}]❯[/] [bold]python3 agent/agent.py project[/]   [dim]# the agent reviews the project, through 1Claw[/]\n")
-        sbx.commands.run("python3 /home/user/agent/agent.py /home/user/project", timeout=420,
-                         on_stdout=lambda line: [render_step(x) for x in str(line).splitlines() if x.strip()])
+        con.print(f"  [bold {ACCENT}]❯[/] [bold]python3 agent/agent.py project[/]   [dim]# the agent reviews the project, through 1Claw[/]")
+        con.print(f"  [dim]  it thinks (💭), then uses one tool; 1Claw screens every file before the model reads it[/]\n")
+        sbx.commands.run("python3 /home/user/agent/agent.py /home/user/project", timeout=420, on_stdout=LineStream(render_step))
     finally:
         sbx.kill()
         if secret_name:
