@@ -288,24 +288,37 @@ def act_three(user_token, vault, name, cid, token):
 
 # --- framing: before and after ---------------------------------------------------------------------------
 
+def bullets(items):
+    g = Table.grid(padding=(0, 1))
+    g.add_column(width=1, style=ACCENT)   # the bullet marker
+    g.add_column()                         # head + wrapped body, aligned under itself
+    for i, (head, body) in enumerate(items):
+        if i:
+            g.add_row("", "")
+        g.add_row("•", Text.assemble((head + "\n", "bold"), (body, INK)))
+    return g
+
+
 def preface():
-    """What each side does, stated plainly before anything runs."""
-    t = Table(show_header=True, header_style="bold", border_style="dim", padding=(0, 1), expand=True)
-    t.add_column("", style="bold", width=28)
-    t.add_column("E2B already does", ratio=1)
-    t.add_column("1Claw adds", ratio=1)
-    rows = [
-        ("Keep a key out of the sandbox", "Stores it and adds it to outgoing requests at the network layer",
-         "Same for model calls (Shroud) and API calls (Execution Intents), from its vault"),
-        ("Limit where it connects", "An egress allowlist", "[dim]No: 1Claw does not control the network[/]"),
-        ("Identity per sandbox", "A signed workload token per sandbox", "A child agent per sandbox: its own key, rights and audit trail"),
-        ("Rules on what a call does", "Only which host gets the header", "Per path, per call, spending caps, a person's approval"),
-        ("Screen what it reads", "[dim]No[/]", "Judges files and pages before the model sees them"),
-        ("Revoke it", "Kill the sandbox or change the secret", "Delete the agent: its token dies everywhere, at once"),
-    ]
-    for r in rows:
-        t.add_row(*r)
-    con.print(t)
+    """Two plain lists: what E2B already does, and what 1Claw adds on top."""
+    e2b = bullets([
+        ("Keeps the key out of the sandbox", "stores it and adds it to outgoing requests at the network layer"),
+        ("Limits where the sandbox connects", "an egress allowlist"),
+        ("Gives each sandbox an identity", "a signed workload token per sandbox"),
+    ])
+    oneclaw_adds = bullets([
+        ("Decides what the credential may do", "per path, per call, spending caps, a person's approval"),
+        ("Screens what the agent reads", "files and pages, before the model sees them"),
+        ("Gives it a 1Claw agent of its own", "its own key, rights and audit trail, bounded by a parent"),
+        ("Revokes it everywhere at once", "delete the agent and its token dies in every sandbox"),
+    ])
+    pair = Table.grid(expand=True, padding=(0, 1))
+    pair.add_column(ratio=1)
+    pair.add_column(ratio=1)
+    pair.add_row(
+        Panel(e2b, title="[bold]E2B already does[/]", border_style="dim", padding=(1, 2)),
+        Panel(oneclaw_adds, title=f"[bold {ACCENT}]1Claw adds[/]", border_style=ACCENT, padding=(1, 2)))
+    con.print(pair)
     con.print(Panel(
         Text.assemble(
             ("To let 1Claw ", ""), ("use", "italic bold"), (" a key for it, an agent needs permission to ", ""),
