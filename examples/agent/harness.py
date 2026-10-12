@@ -14,20 +14,20 @@ import urllib.request
 UA = {"User-Agent": "1claw-agent/1.0"}
 
 TOOLS = {
-    "fetch": ("fetch(url): GET a public https URL; returns the text or JSON. 1Claw screens it first and quarantines "
+    "fetch": (("fetch(url): GET a public https URL; returns the text or JSON. 1Claw screens it first and quarantines "
               "anything that tries to instruct you. Useful: https://hn.algolia.com/api/v1/search?query=...&tags=story, "
               "https://api.github.com/search/repositories?q=...&sort=stars, https://api.github.com/repos/OWNER/REPO/readme "
-              "(raw text), any page or JSON API.", False),
-    "read_file": ("read_file(path): read a text file in the working folder (relative path); 1Claw screens it like a web "
-                  "page. list_files() first if you do not know the names.", False),
+              "(raw text), any page or JSON API."), False),
+    "read_file": (("read_file(path): read a text file in the working folder (relative path); 1Claw screens it like a web "
+                  "page. list_files() first if you do not know the names."), False),
     "list_files": ("list_files(): the files in the working folder.", False),
     "remember": ("remember(key, value): save a note in 1Claw Agent Memory; it survives between runs.", False),
     "recall": ("recall(key): read a note saved in an earlier run (null if none).", False),
-    "call": ("call(binding, method, path, body?): call a connected service through 1Claw (connector or binding); 1Claw "
-             "adds the key server-side and you never see it.", True),
+    "call": (("call(binding, method, path, body?): call a connected service through 1Claw (connector or binding); 1Claw "
+             "adds the key server-side and you never see it."), True),
     "pay": ("pay(url): pay an x402 paywall in USDC. 1Claw signs only within the agent's caps and allowlist.", True),
-    "transact": ("transact(to, value, chain): send an on-chain transaction; 1Claw simulates it and enforces the "
-                 "allowlist and caps.", True),
+    "transact": (("transact(to, value, chain): send an on-chain transaction; 1Claw simulates it and enforces the "
+                 "allowlist and caps."), True),
     "ask_human": ("ask_human(title, details, amount_usd?): stop and ask the owner to approve something in 1Claw.", True),
     "notify": ("notify(subject, text): send the owner a message (their chosen channel, through 1Claw).", True),
     "done": ("done(answer): finish; give the final result in plain words.", False),
@@ -73,7 +73,7 @@ def _get(url, limit=200_000):
     try:
         return json.dumps(_slim(json.loads(text)))[:6000]
     except ValueError:
-        text = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", text, flags=re.S | re.I)
+        text = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", text, flags=re.DOTALL | re.IGNORECASE)
         return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", text)).strip()[:6000]
 
 
@@ -130,9 +130,10 @@ def run(client, task, tools=("fetch", "remember", "recall", "done"), max_steps=2
         t0 = time.time()
         try:
             raw = client.think(prompt, system, model)
-            m = re.search(r"\{.*\}", raw, re.S)
+            m = re.search(r"\{.*\}", raw, re.DOTALL)
             d = json.loads(m.group(0)) if m else {}
         except Exception as e:  # noqa: BLE001  one bad reply is not the end of the run
+            print("ERROR " + str(e)[:200], flush=True)
             transcript.append(f"[error] your last reply was not valid JSON ({str(e)[:80]}); reply with JSON only.")
             continue
         tool, args, thought = str(d.get("tool") or ""), d.get("args") if isinstance(d.get("args"), dict) else {}, str(d.get("thought") or "")
@@ -172,7 +173,7 @@ def run(client, task, tools=("fetch", "remember", "recall", "done"), max_steps=2
     # Out of steps is not the same as nothing: one last call turns what it found into an honest answer.
     try:
         raw = client.think("Steps so far:\n" + "\n".join(transcript[-16:]) + "\n\n" + WRAP_UP, system, model)
-        m = re.search(r"\{.*\}", raw, re.S)
+        m = re.search(r"\{.*\}", raw, re.DOTALL)
         answer = str((json.loads(m.group(0)) if m else {}).get("answer") or "").strip()
     except Exception:  # noqa: BLE001
         answer = ""
@@ -212,14 +213,14 @@ def _screen(client, text):
 def _use(client, tool, a, ns):
     """Run one tool. Returns (result, kind) where kind is real, screened, quarantined or simulated."""
     if tool == "list_files":
-        import os  # noqa: PLC0415
+        import os
         out = []
         for root, dirs, files in os.walk("."):
             dirs[:] = [d for d in dirs if not d.startswith(".")]
             out += [os.path.join(root, f)[2:] for f in files if not f.startswith(".")]
         return "\n".join(sorted(out)[:200]) or "(empty)", "real"
     if tool == "read_file":
-        import os  # noqa: PLC0415
+        import os
         path = os.path.normpath(str(a.get("path") or ""))
         if os.path.isabs(path) or path.startswith(".."):
             return "Only files inside the working folder can be read.", "error"

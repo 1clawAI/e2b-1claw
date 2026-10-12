@@ -1,0 +1,28 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "e2b-oneclaw"
+version = "0.1.0"
+description = "Give every E2B sandbox its own 1Claw identity, and no keys"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+dependencies = ["e2b>=2.55", "oneclaw>=0.61.13"]
+
+[project.optional-dependencies]
+examples = ["rich>=13"]
+dev = ["pytest>=8", "ruff>=0.6", "rich>=13"]
+
+[project.scripts]
+e2b-oneclaw-setup = "e2b_oneclaw.setup_cli:main"
+e2b-oneclaw-verify = "e2b_oneclaw.verify:main"
+e2b-oneclaw-gc = "e2b_oneclaw.gc:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/e2b_oneclaw"]
+
+[tool.ruff]
+line-length = 140
+target-version = "py310"

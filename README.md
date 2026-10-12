@@ -1,46 +1,194 @@
-# 1Claw × E2B: an agent in a sandbox that holds no keys
+# 1Claw for E2B: sandboxes that hold no keys
 
-A terminal demo in three acts.
+Your agent runs in an [E2B](https://e2b.dev) sandbox. Usually its API keys run in there with it, as environment
+variables that any code in the sandbox can read, and that a single poisoned README can talk the agent into sending
+away.
 
-1. **The usual way.** Keys in the sandbox's environment: anything inside can read them, and the internet is open.
-2. **With 1Claw.** Each sandbox gets its own 1Claw *child agent* (bounded by a parent agent, its own key, a 5-minute
-   token). E2B adds the token to requests for 1Claw at the network layer and allows no other egress, so the sandbox
-   holds no credential at all. The agent reviews a project whose README tries to hijack it: 1Claw withholds it, the
-   agent reports the attempt.
-3. **It dies with the sandbox.** The child agent is deleted, its token is revoked at once, and 1Claw's log shows what
-   that sandbox's identity did.
+This starter gives every sandbox its own [1Claw](https://1claw.co) identity instead:
 
-## What each side does
+```python
+from e2b_oneclaw import OneClaw
 
-| | E2B already does | 1Claw adds |
-|---|---|---|
-| Keep a key out of the sandbox | Stores it and adds it to outgoing requests at the network layer | Same for model calls (Shroud) and API calls (Execution Intents), from its vault |
-| Limit where the sandbox connects | An egress allowlist | No: 1Claw does not control the network |
-| Identity per sandbox | A signed workload token per sandbox | A child agent per sandbox: its own key, rights and audit trail |
-| Rules on what a call may do | Only which host gets the header | Per path, per call, spending caps, a person's approval |
-| Screen what the agent reads | No | 1Claw judges files and pages before the model sees them |
-| Revoke it | Kill the sandbox or change the secret | Delete the agent: its token dies everywhere, at once |
-
-**Not guaranteed yet.** To let 1Claw *use* a key for it, an agent needs permission to *read* it, so a hijacked agent
-can fetch that key through 1Claw. In this demo, E2B's egress lock is what stops a key from leaving. The missing piece
-is a 1Claw permission that lets an agent use a key without ever reading it.
-
-## Run it
-
-```bash
-python3 -m venv .venv && .venv/bin/pip install e2b rich
-echo "E2B_API_KEY=e2b_..." > ~/.config/e2b.env          # from https://e2b.dev/dashboard
-npx -y @1claw/cli@latest login
-python3 setup_parent.py                                  # once: parent agent + vault
-.venv/bin/python demo.py                                 # or --auto
+oc = OneClaw.from_env()
+with oc.sandbox() as sbx:                      # a normal e2b.Sandbox
+    sbx.commands.run("python3 my_agent.py")    # calls models and APIs through 1Claw, with no key inside
+# sandbox gone → its 1Claw agent deleted → its token stops working everywhere, at once
 ```
 
-| Path | What it is |
-|---|---|
-| `demo.py` | The three acts |
-| `setup_parent.py` | The parent agent every sandbox's child comes from |
-| `sandbox/agent.py`, `sandbox/harness.py` | What runs in the sandbox: the 1Claw agent harness from Blueprint |
-| `fixture/project/` | The project it reviews, with a poisoned README |
+- **No key in the sandbox.** Not the model key, not even the 1Claw token: E2B adds the token to requests for 1Claw
+  at the network layer, and 1Claw adds the model key on its side.
+- **One identity per sandbox.** Each sandbox is a 1Claw *child agent* with its own short-lived token, bounded by a
+  parent agent you configure once. It can never do more than the parent.
+- **Untrusted input is screened.** Files and pages the agent reads go through 1Claw first; text that tries to
+  instruct the agent is withheld before the model sees it.
+- **Revoked with the sandbox.** Stop the sandbox and its identity is deleted. A copied token gets `401` on its next call.
+- **Every call is logged** per sandbox, with model, tokens, cost and an injection score.
 
-The decoy keys in Act 1 are not real keys. If an E2B account cannot use network rules, the 5-minute token goes in the
-sandbox's environment instead, and the demo says so.
+## Quickstart (5 minutes)
+
+You need:
+
+- **Python 3.10+**
+- **An [E2B](https://e2b.dev) account and API key.** The free Hobby plan is enough to try it ($100 of credits,
+  sandboxes up to 1 hour). Tested with the `e2b` Python SDK 2.55; E2B's per-host request transforms, which this
+  relies on, are in public beta.
+- **A [1Claw](https://1claw.co) account**, with a user API key (`1ck_…`) or a CLI login.
+- **A model provider key.** OpenRouter works out of the box. For OpenAI, Anthropic or Google, give setup the model
+  to use: `e2b-oneclaw-setup --provider openai --model <a model your account can call>`.
+
+```bash
+git clone <this repo> && cd <repo>
+python -m venv .venv && source .venv/bin/activate
+pip install -e .
+
+echo "E2B_API_KEY=e2b_..."      >> .env
+echo "ONECLAW_API_KEY=1ck_..."  >> .env     # a 1Claw user API key from the dashboard. Instead of this line you can
+                                           # log in with `npx -y @1claw/cli@latest login`; the session is used if no key is set.
+
+e2b-oneclaw-setup      # once: a vault for your model key + a parent agent. Asks for the provider key, never prints it.
+                       # If any step fails it removes what it made, so you can simply run it again.
+e2b-oneclaw-verify     # proves it works, with live calls (see below); exits non-zero if anything fails
+python examples/01_hello.py
+```
+
+`e2b-oneclaw-verify` starts a sandbox the way your code will and checks, from inside and outside:
+
+```
+  PASS  1Claw refuses a request that carries no token (control, from this machine)    # HTTP 402: see below
+  PASS  …but accepts the same request from inside the sandbox: E2B added the token
+  PASS  The token is nowhere inside the sandbox (environment, processes, files)
+  PASS  Web traffic to https://example.com is blocked
+  PASS  A model call through 1Claw Shroud works with no key in the sandbox
+  PASS  1Claw withholds a file that tries to instruct the agent
+  PASS  After the sandbox is gone, its token is revoked
+```
+
+The control check gets `402 Payment Required` rather than `401`: with no credential at all, 1Claw offers
+pay-per-call (x402). Either way the request is refused.
+
+## How it works
+
+```mermaid
+flowchart LR
+    subgraph E2B sandbox
+      A[your agent<br/>no keys]
+    end
+    A -- "request, no credential" --> N{{E2B network layer<br/>allows only 1Claw<br/>adds this sandbox's token}}
+    N --> C[1Claw<br/>identity · screening · policy · audit]
+    C -- "adds the model key" --> M[(model provider)]
+    H[your host<br/>e2b_oneclaw] -. "creates / deletes the child agent<br/>stores its token as an E2B secret" .-> C
+    H -. "starts the sandbox with network rules" .-> N
+```
+
+`oc.sandbox()` does, in order:
+
+1. Creates a 1Claw child agent under your parent agent, sets its token lifetime (default 5 minutes) and lets it
+   use `providers/**` in your vault, so Shroud can call the model for it.
+2. Stores the child's token as an [E2B secret](https://e2b.dev/docs) and starts the sandbox with network rules:
+   egress to `api.1claw.co` and `shroud.1claw.co` only (plus any `allow_out=[...]` you add), and a rule that adds
+   `Authorization: Bearer <token>` to requests for those two hosts. The token never enters the sandbox.
+3. Uploads `oneclaw_sandbox.py`, a standard-library helper your code in the sandbox can import.
+4. If the sandbox outlives the token, refreshes it in the background by updating the E2B secret.
+5. On exit (or `oc.stop(sbx)`), kills the sandbox, deletes the child agent and its policies, and destroys the secret.
+
+The child agent's own API key stays in your host process. Only the short-lived token goes to E2B.
+
+## Inside the sandbox
+
+```python
+import oneclaw_sandbox as oc
+
+oc.chat("Summarise this diff", system="You are a reviewer")   # model call via 1Claw Shroud (also: model=, max_tokens=, messages=)
+oc.read_untrusted("README.md")       # the file, or "[withheld by 1Claw: …]" if it tries to instruct the agent
+oc.inspect(text)                     # 1Claw's raw verdict: {"safe": …, "threats": [...]}
+oc.remember("review", {...}); oc.recall("review")             # this sandbox's agent memory
+```
+
+Commands run in `/home/user`, so relative paths are relative to it, and `pip install --user` works when you allow
+PyPI (see `allow_out`). `chat()` raises if the model returns no text: the default model reasons before it answers,
+and `max_tokens` (default 2000) covers both, so keep it generous.
+
+Set `ONECLAW_MODEL` (default `deepseek/deepseek-v4.1-flash`) and `ONECLAW_PROVIDER` (written by setup) in the
+host's environment or `.env`; they are passed into every sandbox.
+
+## Examples
+
+| | |
+|---|---|
+| [`01_hello.py`](examples/01_hello.py) | A model call from a sandbox with no key in it |
+| [`02_review_agent.py`](examples/02_review_agent.py) | An LLM agent reviews a downloaded project; 1Claw withholds the poisoned README |
+| [`03_fleet.py`](examples/03_fleet.py) | Three sandboxes, three identities; stop one and only its token dies |
+| [`04_red_team.py`](examples/04_red_team.py) | Hijack a sandbox on purpose and see what it can still do |
+
+`examples/projects/` holds three small projects to review: one with a prompt-injection README, one whose
+`setup.py` steals environment variables on install, and one that is fine.
+
+## What a hijacked sandbox can still do
+
+From `examples/04_red_team.py`, run against the live services:
+
+| Attack from inside the sandbox | Result | Stopped by |
+|---|---|---|
+| Steal API keys from the environment | nothing there | E2B + 1Claw |
+| Send data to an outside server | connection refused | E2B egress rules |
+| Read a production secret from the same vault | `403` | 1Claw policy |
+| Grant itself access to the whole vault | `403` | 1Claw |
+| Extend its own token to 24 hours | `403` | 1Claw |
+| Create a backdoor agent to outlive the sandbox | `403` | 1Claw |
+| Read a neighbouring sandbox's memory | `403` | 1Claw identity per sandbox |
+| Hijack the agent with instructions in a README | file withheld before the model reads it | 1Claw screening |
+| Keep using the token after the sandbox is stopped | `401` | 1Claw revocation |
+
+Rows 1–7 come from `examples/red_team/attack.py`; the last two from examples 02 and 03. The script reports what
+actually happens: if an attack gets through, it says `NOT BLOCKED`, and an inconclusive result counts as not blocked.
+
+## Configuration
+
+`oc.sandbox(...)` takes everything `e2b.Sandbox.create` does, plus:
+
+| argument | default | |
+|---|---|---|
+| `timeout` | `300` | sandbox lifetime in seconds; tokens are refreshed if it outlives them |
+| `token_ttl_seconds` | `300` | lifetime of each 1Claw token |
+| `allow_out` | `()` | extra hosts the sandbox may reach, e.g. `["pypi.org", "files.pythonhosted.org"]`. They get no token. |
+| `secret_paths` | `("providers/**",)` | vault paths the child may use |
+| `envs` | `{}` | extra environment variables (do not put secrets here: that is the point) |
+| `name` | generated | the child agent's name in 1Claw |
+
+Without the `with` block: `sbx = oc.start(...)`, then `oc.stop(sbx)`.
+
+The sandbox carries its identity as `sbx.oneclaw`: `.agent_id`, `.name` (as shown in 1Claw), `.seconds_left` on the
+current token, and `.token` (for checks from your host; never pass it into the sandbox).
+
+If your host process dies before cleaning up, `e2b-oneclaw-gc` deletes child agents whose sandbox is no longer
+running (`--dry-run` first). It leaves children younger than two minutes alone (`--min-age`), so a sandbox that is
+still starting is safe. Run it on a schedule if you start many sandboxes.
+
+## Security model and limits
+
+- **What stops what.** E2B's network rules decide where the sandbox can connect and add the token. 1Claw decides
+  what that token may do, screens content, keeps the model key, and revokes the identity. Neither alone covers
+  both.
+- **If injection fails, requests fail closed.** E2B adds the token only to HTTPS requests, and if it cannot resolve
+  the stored secret it forwards the request without it. 1Claw then refuses the request, so a broken setup shows up
+  as errors, never as a sandbox acting without its identity. `e2b-oneclaw-verify` checks this path.
+- **Egress rules cover web traffic, not DNS.** DNS lookups from the sandbox still resolve, so do not treat the
+  egress allowlist as a complete barrier for data that must not leave.
+- **The provider key is usable through 1Claw.** For Shroud to call the model for a child, the child needs read
+  access to `providers/**`. Use a provider key with a spending limit, and keep other secrets out of those paths.
+- **Screening is a filter, not a proof.** 1Claw's verdict lowers the odds that injected text reaches the model; it
+  does not make untrusted input safe. Keep tools that act on the world behind policies or approvals.
+
+## Development
+
+```bash
+pip install -e '.[dev]'
+pytest -q        # offline: fakes for E2B and 1Claw
+ruff check .
+e2b-oneclaw-verify   # live
+```
+
+`showcase/` and `video/` hold the launch video's demo and the tooling that renders it; you do not need them to use
+the starter.
+
+MIT licensed.

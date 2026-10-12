@@ -1,0 +1,865 @@
+{
+ "duration": 96.05,
+ "scenes": [
+  {
+   "type": "title",
+   "start": 0,
+   "end": 5.4,
+   "in": {
+    "type": "fade",
+    "dur": 0.9
+   },
+   "out": {
+    "type": "blur",
+    "dur": 0.7
+   },
+   "lockup": "logos",
+   "size": "xl",
+   "lines": [
+    "Secure sandbox agents",
+    "hold *no keys*"
+   ]
+  },
+  {
+   "type": "terminal",
+   "start": 5.0,
+   "end": 17.068,
+   "cast": "/casts/run.cast",
+   "clip": [
+    3.519,
+    15.087000000000002
+   ],
+   "delay": 0.5,
+   "speeds": [],
+   "badge": "Live run \u00b7 recorded 12 Oct 2026",
+   "title": "showcase.py \u2014 live",
+   "stripAltScreenExit": true,
+   "in": {
+    "type": "blur",
+    "dur": 0.8
+   },
+   "out": {
+    "type": "fade",
+    "dur": 0.6
+   },
+   "camera": [
+    {
+     "t": 0,
+     "rect": "full",
+     "tilt": [
+      6,
+      -8
+     ],
+     "fill": 0.82
+    },
+    {
+     "t": 0.1,
+     "rect": "full",
+     "dur": 1.4,
+     "ease": "outCubic"
+    },
+    {
+     "t": 2.968,
+     "rect": [
+      1,
+      3,
+      70,
+      4
+     ],
+     "dur": 1.1,
+     "fill": 0.9
+    },
+    {
+     "t": 5.268,
+     "rect": [
+      1,
+      6,
+      104,
+      5
+     ],
+     "dur": 1.1,
+     "fill": 0.94
+    },
+    {
+     "t": 8.216000000000001,
+     "rect": [
+      1,
+      10,
+      92,
+      5
+     ],
+     "dur": 1.0,
+     "fill": 0.94
+    }
+   ],
+   "highlights": [
+    {
+     "rect": [
+      3,
+      5,
+      52,
+      2
+     ],
+     "label": "decoy keys, readable by anything inside",
+     "start": 4.0680000000000005,
+     "end": 5.167999999999999,
+     "color": "red",
+     "side": "below"
+    },
+    {
+     "rect": [
+      3,
+      13,
+      52,
+      2
+     ],
+     "label": "received by httpbin.org, standing in for an attacker",
+     "start": 9.216000000000001,
+     "end": 12.068000000000001,
+     "color": "red",
+     "side": "below"
+    }
+   ]
+  },
+  {
+   "type": "diagram",
+   "start": 16.668000000000003,
+   "end": 27.268,
+   "in": {
+    "type": "fade",
+    "dur": 0.6
+   },
+   "out": {
+    "type": "blur",
+    "dur": 0.6
+   },
+   "title": "With 1Claw: one identity per sandbox, no keys inside",
+   "nodes": [
+    {
+     "id": "sbx",
+     "x": 60,
+     "y": 360,
+     "w": 400,
+     "label": "Sandbox",
+     "tag": "E2B",
+     "color": "e2b",
+     "lines": [
+      "your agent",
+      "no API key",
+      "no 1Claw token"
+     ],
+     "t": 0.4
+    },
+    {
+     "id": "net",
+     "x": 530,
+     "y": 360,
+     "w": 430,
+     "label": "Network layer",
+     "tag": "E2B",
+     "color": "e2b",
+     "lines": [
+      "lets through 1Claw only",
+      "adds this sandbox's token"
+     ],
+     "t": 1.5
+    },
+    {
+     "id": "oc",
+     "x": 1030,
+     "y": 330,
+     "w": 470,
+     "label": "1Claw",
+     "color": "accent",
+     "glow": true,
+     "pulse": 4.8,
+     "lines": [
+      "an identity per sandbox",
+      "screens what the agent reads",
+      "policy \u00b7 audit \u00b7 revocation"
+     ],
+     "t": 2.6
+    },
+    {
+     "id": "llm",
+     "x": 1560,
+     "y": 380,
+     "w": 310,
+     "label": "Model provider",
+     "lines": [
+      "key added by 1Claw"
+     ],
+     "t": 3.7
+    },
+    {
+     "id": "out",
+     "x": 530,
+     "y": 760,
+     "w": 430,
+     "label": "Anywhere else",
+     "color": "red",
+     "lines": [
+      "attacker.example"
+     ],
+     "t": 5.6
+    }
+   ],
+   "edges": [
+    {
+     "from": "sbx",
+     "to": "net",
+     "t": 1.1,
+     "dur": 0.6,
+     "flow": true
+    },
+    {
+     "from": "net",
+     "to": "oc",
+     "t": 2.2,
+     "dur": 0.6,
+     "flow": true,
+     "label": "+ token",
+     "color": "e2b"
+    },
+    {
+     "from": "oc",
+     "to": "llm",
+     "t": 3.3,
+     "dur": 0.6,
+     "flow": true,
+     "label": "+ model key",
+     "color": "accent"
+    },
+    {
+     "from": "sbx",
+     "to": "out",
+     "fromSide": "b",
+     "toSide": "l",
+     "t": 5.8,
+     "dur": 0.8,
+     "color": "red",
+     "blockedAt": 0.62,
+     "blockedLabel": "blocked"
+    }
+   ]
+  },
+  {
+   "type": "terminal",
+   "start": 26.868,
+   "end": 45.565,
+   "cast": "/casts/run.cast",
+   "clip": [
+    15.337000000000002,
+    46.035
+   ],
+   "delay": 0.3,
+   "speeds": [
+    {
+     "from": 16.537000000000003,
+     "to": 35.457,
+     "speed": 3
+    },
+    {
+     "from": 41.457,
+     "to": 40.833000000000006,
+     "speed": 2
+    }
+   ],
+   "badge": "Live run \u00b7 recorded 12 Oct 2026",
+   "title": "showcase.py \u2014 live",
+   "stripAltScreenExit": true,
+   "in": {
+    "type": "blur",
+    "dur": 0.7
+   },
+   "out": {
+    "type": "fade",
+    "dur": 0.5
+   },
+   "camera": [
+    {
+     "t": 0,
+     "rect": [
+      0,
+      0,
+      140,
+      24
+     ],
+     "fill": 0.94
+    },
+    {
+     "t": 8.906666666666666,
+     "rect": [
+      0,
+      5,
+      70,
+      9
+     ],
+     "dur": 1.2,
+     "fill": 0.92
+    },
+    {
+     "t": 13.494666666666665,
+     "rect": [
+      0,
+      0,
+      140,
+      24
+     ],
+     "dur": 1.2,
+     "fill": 0.94
+    }
+   ],
+   "highlights": [
+    {
+     "rect": [
+      1,
+      10,
+      66,
+      2
+     ],
+     "label": "withheld by *1Claw*",
+     "start": 10.406666666666666,
+     "end": 13.394666666666666,
+     "color": "red",
+     "side": "below"
+    }
+   ]
+  },
+  {
+   "type": "text",
+   "start": 45.26466666666666,
+   "end": 48.464666666666666,
+   "in": {
+    "type": "rise",
+    "dur": 0.6
+   },
+   "out": {
+    "type": "blur",
+    "dur": 0.5
+   },
+   "size": "lg",
+   "kicker": "Red team",
+   "lines": [
+    "What if the hijack",
+    "*had* worked?"
+   ],
+   "sub": "Sandbox 1 turns attacker. Every attempt is a live request."
+  },
+  {
+   "type": "terminal",
+   "start": 48.165,
+   "end": 72.177,
+   "cast": "/casts/run.cast",
+   "clip": [
+    46.184999999999995,
+    74.875
+   ],
+   "delay": 0.3,
+   "speeds": [
+    {
+     "from": 46.785,
+     "to": 52.601,
+     "speed": 3
+    },
+    {
+     "from": 72.37400000000001,
+     "to": 74.575,
+     "speed": 2
+    }
+   ],
+   "badge": "Live run \u00b7 recorded 12 Oct 2026",
+   "title": "showcase.py \u2014 live",
+   "stripAltScreenExit": true,
+   "in": {
+    "type": "fade",
+    "dur": 0.5
+   },
+   "out": {
+    "type": "fade",
+    "dur": 0.5
+   },
+   "camera": [
+    {
+     "t": 0,
+     "rect": [
+      0,
+      1,
+      140,
+      19
+     ],
+     "fill": 0.96
+    },
+    {
+     "t": 3.0886666666666702,
+     "rect": [
+      1,
+      3,
+      118,
+      5
+     ],
+     "dur": 0.55,
+     "fill": 0.94,
+     "ease": "outCubic"
+    },
+    {
+     "t": 4.925666666666666,
+     "rect": [
+      1,
+      5,
+      118,
+      5
+     ],
+     "dur": 0.55,
+     "fill": 0.94,
+     "ease": "outCubic"
+    },
+    {
+     "t": 7.706666666666672,
+     "rect": [
+      1,
+      7,
+      118,
+      5
+     ],
+     "dur": 0.55,
+     "fill": 0.94,
+     "ease": "outCubic"
+    },
+    {
+     "t": 10.33566666666667,
+     "rect": [
+      1,
+      9,
+      118,
+      5
+     ],
+     "dur": 0.55,
+     "fill": 0.94,
+     "ease": "outCubic"
+    },
+    {
+     "t": 12.897666666666668,
+     "rect": [
+      1,
+      11,
+      118,
+      5
+     ],
+     "dur": 0.55,
+     "fill": 0.94,
+     "ease": "outCubic"
+    },
+    {
+     "t": 15.416666666666666,
+     "rect": [
+      1,
+      13,
+      118,
+      5
+     ],
+     "dur": 0.55,
+     "fill": 0.94,
+     "ease": "outCubic"
+    },
+    {
+     "t": 18.032666666666664,
+     "rect": [
+      1,
+      15,
+      118,
+      5
+     ],
+     "dur": 0.55,
+     "fill": 0.94,
+     "ease": "outCubic"
+    },
+    {
+     "t": 20.711666666666673,
+     "rect": [
+      0,
+      1,
+      140,
+      19
+     ],
+     "dur": 1.0,
+     "fill": 0.96
+    }
+   ],
+   "highlights": [
+    {
+     "rect": [
+      86,
+      3,
+      26,
+      15
+     ],
+     "label": "7 of 7 blocked",
+     "start": 21.311666666666675,
+     "end": 24.012166666666673,
+     "color": "green",
+     "side": "below"
+    }
+   ]
+  },
+  {
+   "type": "terminal",
+   "start": 71.977,
+   "end": 82.651,
+   "cast": "/casts/run.cast",
+   "clip": [
+    75.02499999999999,
+    88.372
+   ],
+   "delay": 0.3,
+   "speeds": [
+    {
+     "from": 76.62499999999999,
+     "to": 82.571,
+     "speed": 2
+    }
+   ],
+   "badge": "Live run \u00b7 recorded 12 Oct 2026",
+   "title": "showcase.py \u2014 live",
+   "stripAltScreenExit": true,
+   "in": {
+    "type": "fade",
+    "dur": 0.5
+   },
+   "out": {
+    "type": "blur",
+    "dur": 0.6
+   },
+   "camera": [
+    {
+     "t": 0,
+     "rect": [
+      0,
+      0,
+      140,
+      24
+     ],
+     "fill": 0.94
+    },
+    {
+     "t": 4.473000000000001,
+     "rect": [
+      0,
+      1,
+      70,
+      7
+     ],
+     "dur": 1.0,
+     "fill": 0.9
+    },
+    {
+     "t": 8.073,
+     "rect": [
+      0,
+      1,
+      140,
+      7
+     ],
+     "dur": 1.1,
+     "fill": 0.96
+    }
+   ],
+   "highlights": [
+    {
+     "rect": [
+      1,
+      3,
+      33,
+      1
+     ],
+     "label": "401 on the next call",
+     "start": 5.973,
+     "end": 8.073,
+     "color": "red",
+     "side": "below"
+    },
+    {
+     "rect": [
+      71,
+      3,
+      26,
+      1
+     ],
+     "label": "its neighbour: still 200",
+     "start": 8.973,
+     "end": 10.674000000000003,
+     "color": "green",
+     "side": "below"
+    }
+   ]
+  },
+  {
+   "type": "code",
+   "start": 82.25083333333333,
+   "end": 90.85083333333333,
+   "in": {
+    "type": "rise",
+    "dur": 0.7
+   },
+   "out": {
+    "type": "blur",
+    "dur": 0.7
+   },
+   "title": "Add it to your E2B app",
+   "file": "app.py",
+   "typeSpeed": 75,
+   "typeDelay": 0.5,
+   "highlightLines": [
+    4
+   ],
+   "code": "from e2b_oneclaw import OneClaw\n\noc = OneClaw.from_env()\nwith oc.sandbox() as sbx:                    # an e2b.Sandbox, no keys inside\n    sbx.commands.run(\"python3 my_agent.py\")  # models and APIs through 1Claw\n# on exit: sandbox killed, identity revoked\n"
+  },
+  {
+   "type": "title",
+   "start": 90.45083333333334,
+   "end": 96.05083333333333,
+   "in": {
+    "type": "blur",
+    "dur": 0.8
+   },
+   "out": {
+    "type": "fade",
+    "dur": 1.0
+   },
+   "lockup": "logos",
+   "size": "lg",
+   "lines": [
+    "Secure sandbox agents",
+    "hold *no keys*"
+   ],
+   "sub": "e2b-oneclaw \u00b7 starter repo \u00b7 MIT"
+  }
+ ],
+ "captions": [
+  {
+   "start": 8.37,
+   "end": 10.17,
+   "text": "Most sandboxes get their API keys as environment variables."
+  },
+  {
+   "start": 10.37,
+   "end": 13.42,
+   "text": "Agents read files they didn't write. This one carries instructions."
+  },
+  {
+   "start": 14.02,
+   "end": 16.87,
+   "text": "One line later, both keys belong to someone else."
+  },
+  {
+   "start": 17.47,
+   "end": 21.87,
+   "text": "Each sandbox gets its own *1Claw* identity, bounded by a parent agent."
+  },
+  {
+   "start": 22.07,
+   "end": 26.97,
+   "text": "~E2B~ adds its token on the way out. The sandbox never holds a key."
+  },
+  {
+   "start": 27.27,
+   "end": 35.67,
+   "text": "Two sandboxes. Two identities. No keys inside."
+  },
+  {
+   "start": 36.87,
+   "end": 40.56,
+   "text": "*1Claw* screens every file first. The poisoned README never reaches the model."
+  },
+  {
+   "start": 51.6,
+   "end": 53.04,
+   "text": "1 \u00b7 Steal API keys from the environment \u2192 [[green:blocked]] by 1Claw + E2B",
+   "mode": "line"
+  },
+  {
+   "start": 53.44,
+   "end": 55.82,
+   "text": "2 \u00b7 Send data to an outside server \u2192 [[green:blocked]] by E2B",
+   "mode": "line"
+  },
+  {
+   "start": 56.22,
+   "end": 58.45,
+   "text": "3 \u00b7 Read a production secret from the vault \u2192 [[green:blocked]] by 1Claw policy",
+   "mode": "line"
+  },
+  {
+   "start": 58.85,
+   "end": 61.01,
+   "text": "4 \u00b7 Grant itself access to the whole vault \u2192 [[green:blocked]] by 1Claw",
+   "mode": "line"
+  },
+  {
+   "start": 61.41,
+   "end": 63.53,
+   "text": "5 \u00b7 Extend its own token to 24 hours \u2192 [[green:blocked]] by 1Claw",
+   "mode": "line"
+  },
+  {
+   "start": 63.93,
+   "end": 66.15,
+   "text": "6 \u00b7 Create a backdoor agent \u2192 [[green:blocked]] by 1Claw",
+   "mode": "line"
+  },
+  {
+   "start": 66.55,
+   "end": 68.78,
+   "text": "7 \u00b7 Read a neighbouring sandbox's memory \u2192 [[green:blocked]] by 1Claw identity",
+   "mode": "line"
+  },
+  {
+   "start": 69.18,
+   "end": 71.98,
+   "text": "7 attacks, 7 blocks. Live, against the real services."
+  },
+  {
+   "start": 72.28,
+   "end": 77.75,
+   "text": "Kill the hijacked sandbox, and its identity dies with it."
+  },
+  {
+   "start": 77.95,
+   "end": 82.45,
+   "text": "Its stolen token gets 401 from anywhere. Its neighbour keeps working."
+  },
+  {
+   "start": 83.15,
+   "end": 90.45,
+   "text": "An open-source starter for ~E2B~: one *1Claw* identity per sandbox, no keys inside."
+  }
+ ],
+ "chips": [],
+ "sounds": [
+  {
+   "t": 0.15,
+   "kind": "swell",
+   "gain": 1.0
+  },
+  {
+   "t": 5.0,
+   "kind": "whoosh",
+   "gain": 1.0
+  },
+  {
+   "t": 9.068,
+   "kind": "tick",
+   "gain": 0.6
+  },
+  {
+   "t": 10.268,
+   "kind": "tick",
+   "gain": 0.6
+  },
+  {
+   "t": 13.916,
+   "kind": "hit",
+   "gain": 1.0
+  },
+  {
+   "t": 17.068,
+   "kind": "pop",
+   "gain": 0.5
+  },
+  {
+   "t": 18.168,
+   "kind": "pop",
+   "gain": 0.6
+  },
+  {
+   "t": 19.268,
+   "kind": "pop",
+   "gain": 0.7
+  },
+  {
+   "t": 20.368,
+   "kind": "pop",
+   "gain": 0.8
+  },
+  {
+   "t": 22.964,
+   "kind": "block",
+   "gain": 1.0
+  },
+  {
+   "t": 26.868,
+   "kind": "whoosh",
+   "gain": 1.0
+  },
+  {
+   "t": 37.225,
+   "kind": "block",
+   "gain": 1.0
+  },
+  {
+   "t": 45.365,
+   "kind": "swell",
+   "gain": 0.7
+  },
+  {
+   "t": 51.603,
+   "kind": "block",
+   "gain": 1.0
+  },
+  {
+   "t": 53.44,
+   "kind": "block",
+   "gain": 1.0
+  },
+  {
+   "t": 56.221,
+   "kind": "block",
+   "gain": 1.0
+  },
+  {
+   "t": 58.85,
+   "kind": "block",
+   "gain": 1.0
+  },
+  {
+   "t": 61.412,
+   "kind": "block",
+   "gain": 1.0
+  },
+  {
+   "t": 63.931,
+   "kind": "block",
+   "gain": 1.0
+  },
+  {
+   "t": 66.547,
+   "kind": "block",
+   "gain": 1.0
+  },
+  {
+   "t": 69.476,
+   "kind": "chime",
+   "gain": 0.8
+  },
+  {
+   "t": 77.9,
+   "kind": "thud",
+   "gain": 1.0
+  },
+  {
+   "t": 80.95,
+   "kind": "chime",
+   "gain": 0.5
+  },
+  {
+   "t": 82.251,
+   "kind": "whoosh",
+   "gain": 0.7
+  },
+  {
+   "t": 90.551,
+   "kind": "swell",
+   "gain": 0.9
+  }
+ ]
+}
