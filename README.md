@@ -37,7 +37,7 @@ You need:
   to use: `e2b-oneclaw-setup --provider openai --model <a model your account can call>`.
 
 ```bash
-git clone <this repo> && cd <repo>
+git clone https://github.com/forever8896/e2b-oneclaw.git && cd e2b-oneclaw
 python -m venv .venv && source .venv/bin/activate
 pip install -e .
 
