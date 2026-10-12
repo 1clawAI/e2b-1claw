@@ -46,7 +46,8 @@ echo "ONECLAW_API_KEY=1ck_..."  >> .env     # a 1Claw user API key from the dash
                                            # log in with `npx -y @1claw/cli@latest login`; the session is used if no key is set.
 
 e2b-oneclaw-setup      # once: a vault for your model key + a parent agent. Asks for the provider key, never prints it.
-                       # If any step fails it removes what it made, so you can simply run it again.
+                       # It checks the key with OpenRouter first, and if any step fails it removes what it made.
+                       # Wrong key later? `e2b-oneclaw-setup --update-key` replaces it in place.
 e2b-oneclaw-verify     # proves it works, with live calls (see below); exits non-zero if anything fails
 python examples/01_hello.py
 ```

@@ -194,6 +194,7 @@ def test_failed_setup_removes_what_it_created(tmp_path, monkeypatch):
                           delete=lambda aid: deleted.append(("agent", aid))),
                 policies=NS(create=lambda *a, **kw: fail))
     monkeypatch.setattr(config.Settings, "oneclaw_client", lambda self: client)
+    monkeypatch.setattr(setup_cli, "check_key", lambda provider, key: None)
     with pytest.raises(SystemExit, match="Nothing was left behind"):
         setup_cli.main(["--env-file", str(tmp_path / ".env")])
     assert deleted == [("agent", "parent-9"), ("vault", "vault-9")]

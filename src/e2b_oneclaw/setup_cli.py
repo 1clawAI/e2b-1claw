@@ -13,6 +13,8 @@ import argparse
 import getpass
 import os
 import sys
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 from .config import ConfigError, Settings, load_dotenv
@@ -24,6 +26,33 @@ PROVIDERS = {"openrouter": "OPENROUTER_API_KEY", "openai": "OPENAI_API_KEY", "an
 # The default model per provider. Only models this starter has been tested with are listed; for the others, pass
 # --model with a model name your provider account can use.
 DEFAULT_MODEL = {"openrouter": "deepseek/deepseek-v4.1-flash"}
+
+
+def check_key(provider: str, key: str) -> None:
+    """Catch a mistyped or revoked key before it is stored. Only OpenRouter has a cheap check here; for other
+    providers, e2b-oneclaw-verify makes a real model call."""
+    if provider != "openrouter":
+        return
+    req = urllib.request.Request("https://openrouter.ai/api/v1/key", headers={"Authorization": f"Bearer {key}"})
+    try:
+        urllib.request.urlopen(req, timeout=20).close()
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403):
+            sys.exit(f"OpenRouter does not accept that key ({e.code}). Check it at https://openrouter.ai/settings/keys "
+                     "and paste it again: the prompt does not echo, so a partial paste is easy to miss.")
+    except OSError:
+        pass  # OpenRouter unreachable from here: e2b-oneclaw-verify will still catch a bad key
+
+
+def update_key(settings: Settings, provider: str, env_file: str) -> None:
+    key = os.environ.get(PROVIDERS[provider]) or getpass.getpass(f"new {provider} API key (not echoed): ").strip()
+    if not key:
+        sys.exit("No provider key given.")
+    check_key(provider, key)
+    r = settings.oneclaw_client().secrets.set(settings.vault_id, f"providers/{provider}/api-key", key, type="api_key")
+    if r.error:
+        sys.exit(f"Could not store the key ({r.meta.status}): {r.error.message}")
+    print(f"Stored the new {provider} key in vault {settings.vault_id}. Next: e2b-oneclaw-verify")
 
 
 def write_env(path: Path, values: dict[str, str]) -> None:
@@ -43,7 +72,17 @@ def main(argv=None) -> None:
     ap.add_argument("--model", help="the model the sandboxes call (default for openrouter: deepseek/deepseek-v4.1-flash)")
     ap.add_argument("--name", default="e2b-sandboxes", help="name for the vault and the parent agent")
     ap.add_argument("--env-file", default=".env")
+    ap.add_argument("--update-key", action="store_true",
+                    help="replace the provider key in the vault this .env already names (nothing else changes)")
     args = ap.parse_args(argv)
+
+    if args.update_key:
+        load_dotenv(args.env_file)
+        try:
+            settings = Settings.from_env()
+        except ConfigError as e:
+            sys.exit(str(e))
+        return update_key(settings, os.environ.get("ONECLAW_PROVIDER") or args.provider, args.env_file)
 
     model = args.model or DEFAULT_MODEL.get(args.provider)
     if not model:
@@ -54,11 +93,13 @@ def main(argv=None) -> None:
     except ConfigError as e:
         sys.exit(str(e))
     if settings.parent_agent_id and settings.vault_id:
-        sys.exit(f"{args.env_file} already names a parent agent and vault. Remove those two lines to start over.")
+        sys.exit(f"{args.env_file} already names a parent agent and vault. To replace the provider key, run "
+                 "`e2b-oneclaw-setup --update-key`; to start over, remove those two lines.")
 
     key = os.environ.get(PROVIDERS[args.provider]) or getpass.getpass(f"{args.provider} API key (not echoed): ").strip()
     if not key:
         sys.exit("No provider key given.")
+    check_key(args.provider, key)
     client = settings.oneclaw_client()
     made = {}
 
