@@ -1,5 +1,8 @@
 # 1Claw for E2B: sandboxes that hold no keys
 
+> **Status: preview, still being improved.** It works end to end today (see `e2b-oneclaw-verify`), and fixes are
+> still landing. Shared privately for review; feedback welcome as issues.
+
 Your agent runs in an [E2B](https://e2b.dev) sandbox. Usually its API keys run in there with it, as environment
 variables that any code in the sandbox can read, and that a single poisoned README can talk the agent into sending
 away.
