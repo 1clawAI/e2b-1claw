@@ -256,3 +256,32 @@ def test_token_billing_setup_refuses_openrouter_and_billing_off(tmp_path, monkey
     monkeypatch.setattr(config.Settings, "oneclaw_client", lambda self: client)
     with pytest.raises(SystemExit, match="not on for this organisation"):
         setup_cli.main(["--token-billing", "--env-file", str(tmp_path / ".env")])
+
+
+def test_setup_limits_sandboxes_to_the_chosen_model_and_a_budget(tmp_path, monkeypatch):
+    from e2b_oneclaw import setup_cli
+    _setup_env(tmp_path, monkeypatch)
+    created = {}
+    client = NS(billing=NS(llm_token_billing=lambda: ok({"enabled": True, "inference_allowed": True})),
+                vaults=NS(create=lambda **kw: ok({"id": "vault-9"})),
+                agents=NS(create=lambda **kw: created.update(kw) or ok({"agent": {"id": "parent-9"}}), update=lambda *a, **kw: ok()),
+                policies=NS(create=lambda *a, **kw: ok()))
+    monkeypatch.setattr(config.Settings, "oneclaw_client", lambda self: client)
+    setup_cli.main(["--token-billing", "--env-file", str(tmp_path / ".env")])
+    cfg = created["shroud_config"]
+    assert cfg["allowed_models"] == ["gpt-4o-mini"] and cfg["daily_budget_usd"] == setup_cli.TOKEN_BILLING_DAILY_BUDGET
+    assert cfg["pii_policy"] == "redact"  # the strict screening is still there
+
+
+def test_set_limits_merges_into_the_parent_config(tmp_path, monkeypatch):
+    from e2b_oneclaw import setup_cli
+    _setup_env(tmp_path, monkeypatch)
+    monkeypatch.setenv("ONECLAW_PARENT_AGENT_ID", "parent-1")
+    monkeypatch.setenv("ONECLAW_VAULT_ID", "vault-1")
+    sent = {}
+    client = NS(agents=NS(get=lambda aid: ok({"agent": {"shroud_config": {"pii_policy": "redact", "injection_threshold": 0.5,
+                                                                          "max_tokens_per_request": None}}}),
+                          update=lambda aid, **kw: sent.update(kw) or ok()))
+    monkeypatch.setattr(config.Settings, "oneclaw_client", lambda self: client)
+    setup_cli.main(["--set-limits", "--model", "m-1", "--daily-budget", "2"])
+    assert sent["shroud_config"] == {"pii_policy": "redact", "injection_threshold": 0.5, "allowed_models": ["m-1"], "daily_budget_usd": 2.0}

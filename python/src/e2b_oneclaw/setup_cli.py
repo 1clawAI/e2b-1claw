@@ -32,6 +32,37 @@ PROVIDERS = {"openrouter": "OPENROUTER_API_KEY", "openai": "OPENAI_API_KEY", "an
 DEFAULT_MODEL = {"openrouter": "deepseek/deepseek-v4.1-flash"}
 # Under 1Claw token billing. OpenRouter is not offered there; these two were tested with a live call.
 TOKEN_BILLING_MODEL = {"openai": "gpt-4o-mini", "google": "gemini-2.5-flash"}
+# Under token billing 1Claw pays for model calls, so a hijacked sandbox's spending lands on your 1Claw invoice: give
+# every sandbox a daily budget unless told otherwise.
+TOKEN_BILLING_DAILY_BUDGET = 5.0
+
+
+def limits(model: str, any_model: bool, daily_budget: float | None) -> dict:
+    """The spending guardrails, as Shroud settings on the parent agent; every sandbox's agent inherits them.
+
+    Both were tested live: a model outside the list gets 403, and a call that could take the day's spending past the
+    budget gets 429 (checked before the call, against what it could cost at its max_tokens, so allow a few cents).
+    Shroud's per-minute limit is not used: in testing it was not a reliable cap."""
+    out: dict = {"allowed_models": None if any_model else [model]}
+    if daily_budget is not None:
+        out["daily_budget_usd"] = daily_budget or None  # 0 removes the budget
+    return out
+
+
+def set_limits(settings: Settings, model: str, any_model: bool, daily_budget: float | None) -> None:
+    """Apply the guardrails to the parent agent this .env names (merged into its existing Shroud settings)."""
+    client = settings.oneclaw_client()
+    r = client.agents.get(settings.parent_agent_id)
+    if r.error:
+        sys.exit(f"Could not read the parent agent ({r.meta.status}): {r.error.message}")
+    current = (r.data.get("agent") or r.data).get("shroud_config") or {}
+    merged = {k: v for k, v in current.items() if v is not None} | limits(model, any_model, daily_budget)
+    u = client.agents.update(settings.parent_agent_id, shroud_config={k: v for k, v in merged.items() if v is not None})
+    if u.error:
+        sys.exit(f"Could not update the parent agent ({u.meta.status}): {u.error.message}")
+    print(f"✓ Sandboxes may call {'any model' if any_model else model}"
+          + (f", up to ${merged['daily_budget_usd']:g} a day each" if merged.get("daily_budget_usd") else ", with no daily budget")
+          + ". New sandboxes get this; running ones keep what they started with.")
 
 
 def check_token_billing(client) -> None:
@@ -94,7 +125,25 @@ def main(argv=None) -> None:
     ap.add_argument("--env-file", default=".env")
     ap.add_argument("--update-key", action="store_true",
                     help="replace the provider key in the vault this .env already names (nothing else changes)")
+    ap.add_argument("--daily-budget", type=float, metavar="USD",
+                    help=f"most a sandbox may spend on model calls per day (default: {TOKEN_BILLING_DAILY_BUDGET:g} under "
+                         "--token-billing, none otherwise; 0 removes it)")
+    ap.add_argument("--any-model", action="store_true",
+                    help="let sandboxes call any model (default: only the model chosen here)")
+    ap.add_argument("--set-limits", action="store_true",
+                    help="apply --model / --any-model / --daily-budget to the parent agent this .env already names")
     args = ap.parse_args(argv)
+
+    if args.set_limits:
+        load_dotenv(args.env_file)
+        try:
+            settings = Settings.from_env()
+        except ConfigError as e:
+            sys.exit(str(e))
+        model = args.model or os.environ.get("ONECLAW_MODEL")
+        if not model and not args.any_model:
+            sys.exit("Pass --model (or set ONECLAW_MODEL) for the model sandboxes may call, or --any-model.")
+        return set_limits(settings, model, args.any_model, args.daily_budget)
 
     if args.update_key:
         load_dotenv(args.env_file)
@@ -164,11 +213,15 @@ def main(argv=None) -> None:
     if key:
         ok(client.secrets.set(vault_id, f"providers/{args.provider}/api-key", key, type="api_key"), "store the provider key")
         done(f"Stored your {args.provider} key in it", f"providers/{args.provider}/api-key · never printed, never on disk here")
+    budget = args.daily_budget if args.daily_budget is not None else (TOKEN_BILLING_DAILY_BUDGET if args.token_billing else None)
+    guardrails = {k: v for k, v in limits(model, args.any_model, budget).items() if v is not None}
     parent = ok(client.agents.create(name=f"{args.name}-parent", description="Parent of one short-lived child agent per E2B sandbox",
-                                     shroud_enabled=True, shroud_config=STRICT, vault_ids=[vault_id]), "create the parent agent")
+                                     shroud_enabled=True, shroud_config=STRICT | guardrails, vault_ids=[vault_id]), "create the parent agent")
     made["parent"] = parent_id = (parent.get("agent") or parent)["id"]
     ok(client.agents.update(parent_id, memory_enabled=True), "turn on agent memory")
     done(f"Created parent agent {args.name}-parent", f"{parent_id} · strict screening, memory on")
+    done(f"Sandboxes may call {'any model' if args.any_model else model}",
+         f"up to ${budget:g} a day each" if budget else "no daily budget (add one with --set-limits --daily-budget USD)")
     if key:
         ok(client.policies.create(vault_id, principal_type="agent", principal_id=parent_id, secret_path_pattern="providers/**",
                                   permissions=["read"]), "let the parent use the provider key")

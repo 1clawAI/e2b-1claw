@@ -204,6 +204,23 @@ If your host process dies before cleaning up, `e2b-oneclaw-gc` deletes child age
 running (`--dry-run` first). It leaves children younger than two minutes alone (`--min-age`), so a sandbox that is
 still starting is safe. Run it on a schedule if you start many sandboxes.
 
+### Spending guardrails
+
+Setup puts two limits on the parent agent, and every sandbox's agent inherits them:
+
+- **One model.** Sandboxes may call only the model chosen at setup; any other gets `403` from 1Claw.
+  `--any-model` lifts this.
+- **A daily budget per sandbox.** `--daily-budget USD` caps what each sandbox may spend on model calls per day; a
+  call that could take it over gets `429`. It is on by default under `--token-billing` ($5), where 1Claw pays the
+  provider. 1Claw checks each call before it runs, against what it could cost at its `max_tokens`, so allow at least
+  a few cents.
+
+To change them on an existing setup: `e2b-oneclaw-setup --set-limits --model <model> --daily-budget 5` (or
+`--any-model`, or `--daily-budget 0` to remove the budget). New sandboxes get the change; running ones keep theirs.
+
+Both limits were tested live. 1Claw also has a per-minute request limit, but in testing it was not a reliable cap,
+so this starter does not rely on it.
+
 ## Security model and limits
 
 - **What stops what.** E2B's network rules decide where the sandbox can connect and add the token. 1Claw decides
@@ -221,7 +238,8 @@ still starting is safe. Run it on a schedule if you start many sandboxes.
 - **The provider key is usable through 1Claw.** For Shroud to call the model for a child, the child needs read
   access to `providers/**`. Use a provider key with a spending limit, and keep other secrets out of those paths.
   With `--token-billing` there is no provider key: the vault is empty and the children get no vault access. A
-  hijacked sandbox can still spend on model calls, now on your 1Claw invoice, so watch that usage.
+  hijacked sandbox can still spend on model calls, now on your 1Claw invoice: the daily budget per sandbox (see
+  [Spending guardrails](#spending-guardrails)) bounds that.
 - **A sandbox may list your vault, but sees only what its policies allow.** Listing the secrets of the vault its
   parent is bound to returns `200`, but the list is filtered by the sandbox's policies: with none (the token-billing
   default) it is empty even when the vault holds secrets, and every other vault returns `403`. Secret names do not

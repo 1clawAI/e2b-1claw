@@ -13,8 +13,12 @@
  * organisation per token (turn LLM token billing on in the 1Claw dashboard first). The vault stays empty and the
  * sandboxes get no vault access, so there is no model key for a hijacked sandbox to read.
  *
+ * Every sandbox may call only the chosen model (--any-model lifts that) and, with --daily-budget or under token
+ * billing ($5 by default), spend at most that much on model calls per day. --set-limits changes these on an
+ * existing setup.
+ *
  *   e2b-oneclaw-setup [--provider openrouter|openai|anthropic|google] [--model M] [--token-billing] [--name N]
- *                     [--env-file F] [--update-key]
+ *                     [--env-file F] [--daily-budget USD] [--any-model] [--update-key | --set-limits]
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
@@ -28,6 +32,22 @@ const PROVIDERS: Record<string, string> = { openrouter: "OPENROUTER_API_KEY", op
 const DEFAULT_MODEL: Record<string, string> = { openrouter: "deepseek/deepseek-v4.1-flash" };
 // Under 1Claw token billing. OpenRouter is not offered there; these two were tested with a live call.
 const TOKEN_BILLING_MODEL: Record<string, string> = { openai: "gpt-4o-mini", google: "gemini-2.5-flash" };
+// Under token billing a hijacked sandbox's spending lands on your 1Claw invoice: give every sandbox a daily budget.
+const TOKEN_BILLING_DAILY_BUDGET = 5;
+
+/**
+ * The spending guardrails, as Shroud settings on the parent agent; every sandbox's agent inherits them. Both were
+ * tested live: another model gets 403, and a call that could take the day past the budget gets 429 (checked before
+ * the call, against what it could cost at its max_tokens, so allow a few cents). The per-minute limit is not used:
+ * in testing it was not a reliable cap.
+ */
+function limits(model: string | undefined, anyModel: boolean, dailyBudget?: number): Record<string, unknown> {
+  const out: Record<string, unknown> = { allowed_models: anyModel ? null : [model] };
+  if (dailyBudget !== undefined) out.daily_budget_usd = dailyBudget || null; // 0 removes the budget
+  return out;
+}
+
+const dropNulls = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null && v !== undefined));
 
 function fail(msg: string): never {
   console.error(msg);
@@ -88,7 +108,8 @@ async function main(): Promise<void> {
   const { values: args } = parseArgs({
     options: {
       provider: { type: "string" }, model: { type: "string" }, name: { type: "string", default: "e2b-sandboxes" },
-      "token-billing": { type: "boolean", default: false },
+      "token-billing": { type: "boolean", default: false }, "daily-budget": { type: "string" },
+      "any-model": { type: "boolean", default: false }, "set-limits": { type: "boolean", default: false },
       "env-file": { type: "string", default: ".env" }, "update-key": { type: "boolean", default: false }, help: { type: "boolean", short: "h" },
     },
   });
@@ -103,6 +124,25 @@ async function main(): Promise<void> {
   loadDotenv(envFile);
   const c = colour();
   const done = (what: string, detail = "") => console.log(`  ${c.green("✓")}  ${what}${detail ? `  ${c.dim(detail)}` : ""}`);
+  const anyModel = args["any-model"]!;
+  const budgetArg = args["daily-budget"] === undefined ? undefined : Number(args["daily-budget"]);
+  if (budgetArg !== undefined && !(budgetArg >= 0)) fail("--daily-budget takes a number of US dollars, e.g. 5 (0 removes it)");
+
+  if (args["set-limits"]) {
+    let s;
+    try { s = settingsFromEnv(); } catch (e) { fail((e as Error).message); }
+    const model = args.model ?? process.env.ONECLAW_MODEL;
+    if (!model && !anyModel) fail("Pass --model (or set ONECLAW_MODEL) for the model sandboxes may call, or --any-model.");
+    const client = oneclawClient(s) as unknown as OneclawHttp;
+    const r = await client.http.request<{ agent?: { shroud_config?: Record<string, unknown> }; shroud_config?: Record<string, unknown> }>("GET", `/v1/agents/${s.parentAgentId}`);
+    if (r.error) fail(`Could not read the parent agent (${r.meta?.status}): ${r.error.message}`);
+    const current = (r.data?.agent ?? r.data)?.shroud_config ?? {};
+    const merged = dropNulls({ ...dropNulls(current), ...limits(model, anyModel, budgetArg) });
+    const u = await client.http.request("PATCH", `/v1/agents/${s.parentAgentId}`, { body: { shroud_config: merged } });
+    if (u.error) fail(`Could not update the parent agent (${u.meta?.status}): ${u.error.message}`);
+    return done(`Sandboxes may call ${anyModel ? "any model" : model}${merged.daily_budget_usd ? `, up to $${merged.daily_budget_usd} a day each` : ", with no daily budget"}.`,
+      "New sandboxes get this; running ones keep what they started with.");
+  }
 
   if (args["update-key"]) {
     let s;
@@ -125,6 +165,7 @@ async function main(): Promise<void> {
   if (settings.parentAgentId && settings.vaultId) {
     fail(`${envFile} already names a parent agent and vault. To replace the provider key, run \`e2b-oneclaw-setup --update-key\`; to start over, remove those two lines.`);
   }
+  const budget = budgetArg ?? (tokenBilling ? TOKEN_BILLING_DAILY_BUDGET : undefined);
   const client = oneclawClient(settings) as unknown as OneclawHttp;
   let key: string | undefined;
   if (tokenBilling) {
@@ -163,11 +204,13 @@ async function main(): Promise<void> {
     done(`Stored your ${provider} key in it`, `providers/${provider}/api-key · never printed, never on disk here`);
   }
   const parent = await ok<{ id?: string; agent?: { id: string } }>(client.http.request("POST", "/v1/agents", {
-    body: { name: `${args.name}-parent`, description: "Parent of one short-lived child agent per E2B sandbox", shroud_enabled: true, shroud_config: STRICT, vault_ids: [vaultId] },
+    body: { name: `${args.name}-parent`, description: "Parent of one short-lived child agent per E2B sandbox", shroud_enabled: true,
+      shroud_config: { ...STRICT, ...dropNulls(limits(model, anyModel, budget)) }, vault_ids: [vaultId] },
   }), "create the parent agent");
   const parentId = (made.parent = parent.agent?.id ?? parent.id!);
   await ok(client.http.request("PATCH", `/v1/agents/${parentId}`, { body: { memory_enabled: true } }), "turn on agent memory");
   done(`Created parent agent ${args.name}-parent`, `${parentId} · strict screening, memory on`);
+  done(`Sandboxes may call ${anyModel ? "any model" : model}`, budget ? `up to $${budget} a day each` : "no daily budget (add one with --set-limits --daily-budget USD)");
   if (key) {
     await ok(client.http.request("POST", `/v1/vaults/${vaultId}/policies`, {
       body: { secret_path_pattern: "providers/**", principal_type: "agent", principal_id: parentId, permissions: ["read"] },

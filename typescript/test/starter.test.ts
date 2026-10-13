@@ -202,3 +202,11 @@ test("token-billing setup refuses OpenRouter, and --update-key has no key to rep
   assert.notEqual(update.status, 0);
   assert.match(update.stderr, /no provider key to replace/);
 });
+
+test("setup rejects a daily budget that is not a number", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const r = spawnSync(join(here, "../node_modules/.bin/tsx"), [join(here, "../src/cli/setup.ts"), "--set-limits", "--daily-budget", "lots"],
+    { encoding: "utf8", cwd: mkdtempSync(join(tmpdir(), "setup-")), env: savedEnv });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /--daily-budget takes a number/);
+});
