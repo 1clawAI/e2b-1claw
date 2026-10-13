@@ -1,5 +1,6 @@
 """Offline tests: fake E2B and 1Claw, so they run without accounts. `e2b-oneclaw-verify` is the live test."""
 import base64
+import io
 import json
 import sys
 import time
@@ -207,6 +208,6 @@ def test_banner_mark_and_narrow_fallback():
     from e2b_oneclaw import brand
     rows = brand.mark().plain.split("\n")
     assert len(rows) == 10 and max(len(r) for r in rows) == 20
-    narrow = Console(width=40, record=True, file=open(__import__("os").devnull, "w"))
+    narrow = Console(width=40, record=True, file=io.StringIO())
     brand.print_banner(narrow)
     assert "1Claw" in narrow.export_text() and "█" not in narrow.export_text()
