@@ -42,15 +42,15 @@ def main(argv=None) -> None:
     orphans = [c for c in children if c["id"] not in running and age(c) >= args.min_age]
     policies = (client.policies.list(s.vault_id).data or {}).get("policies", [])
     for c in orphans:
-        print(f"{'would delete' if args.dry_run else 'deleting'} {c.get('name')} ({c['id']})")
+        print(f"  {'·  would delete' if args.dry_run else '✗  deleted'}  {c.get('name')}  ({c['id']})")
         if not args.dry_run:
             client.agents.delete(c["id"])
             for p in policies:
                 if p.get("principal_id") == c["id"]:
                     client.policies.delete(s.vault_id, p["id"])
     young = sum(1 for c in children if c["id"] not in running and age(c) < args.min_age)
-    print(f"{len(children)} child agents: {len(children) - len(orphans) - young} with a running sandbox, "
-          f"{young} too new to judge, {len(orphans)} orphaned.")
+    print(f"  {len(children)} child agents: {len(children) - len(orphans) - young} with a running sandbox, "
+          f"{young} too new to judge, {len(orphans)} orphaned" + (" (dry run: nothing deleted)" if args.dry_run and orphans else "") + ".")
 
 
 if __name__ == "__main__":

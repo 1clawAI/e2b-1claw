@@ -199,3 +199,14 @@ def test_failed_setup_removes_what_it_created(tmp_path, monkeypatch):
         setup_cli.main(["--env-file", str(tmp_path / ".env")])
     assert deleted == [("agent", "parent-9"), ("vault", "vault-9")]
     assert not (tmp_path / ".env").exists()
+
+
+def test_banner_mark_and_narrow_fallback():
+    from rich.console import Console
+
+    from e2b_oneclaw import brand
+    rows = brand.mark().plain.split("\n")
+    assert len(rows) == 10 and max(len(r) for r in rows) == 20
+    narrow = Console(width=40, record=True, file=open(__import__("os").devnull, "w"))
+    brand.print_banner(narrow)
+    assert "1Claw" in narrow.export_text() and "█" not in narrow.export_text()

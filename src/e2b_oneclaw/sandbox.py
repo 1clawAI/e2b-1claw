@@ -63,12 +63,15 @@ class OneClaw:
         from e2b import Sandbox, Secret
 
         s = self.settings
+        timings, t = {}, time.monotonic()
         identity = create_identity(self.client, s.parent_agent_id, s.vault_id, name=name,
                                    token_ttl_seconds=token_ttl_seconds, secret_paths=secret_paths)
+        timings["1Claw agent"], t = time.monotonic() - t, time.monotonic()
         secret_name = f"oneclaw-{identity.agent_id[:8]}-{secrets.token_hex(3)}"
         sbx = None
         try:
             Secret.create(secret_name, identity.token, metadata={"oneclaw_agent_id": identity.agent_id})
+            timings["E2B secret"], t = time.monotonic() - t, time.monotonic()
             inject = [{"transform": {"headers": {"Authorization": f"Bearer {Secret.fill(secret_name)}"}}}]
             env = {"ONECLAW_AGENT_ID": identity.agent_id,
                    **{k: os.environ[k] for k in ("ONECLAW_PROVIDER", "ONECLAW_MODEL") if os.environ.get(k)}, **(envs or {})}
@@ -80,13 +83,16 @@ class OneClaw:
                 network={"allow_out": [*ONECLAW_HOSTS, *allow_out], "deny_out": lambda ctx: [ctx.all_traffic],
                          "rules": {host: inject for host in ONECLAW_HOSTS}},
                 **create_kwargs)
+            timings["E2B sandbox"], t = time.monotonic() - t, time.monotonic()
             self.client.agents.update(identity.agent_id, description=f"E2B sandbox {sbx.sandbox_id}")
             if install_helper:
                 sbx.files.write(f"{HELPER_DIR}/oneclaw_sandbox.py", HELPER.read_text())
+            timings["setup inside"] = time.monotonic() - t
         except Exception:
             self._cleanup(sbx, identity, secret_name)
             raise
         sbx.oneclaw = identity
+        sbx.oneclaw_timings = timings  # seconds per startup step, for diagnosing a slow start
         stop = threading.Event()
         if timeout > token_ttl_seconds * 0.8:
             threading.Thread(target=self._refresh, args=(identity, secret_name, stop), daemon=True).start()

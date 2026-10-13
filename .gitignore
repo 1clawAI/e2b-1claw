@@ -3,12 +3,5 @@
 *.pyc
 __pycache__/
 .pytest_cache/
-recordings/
 .ruff_cache/
 .venv/
-video/audio/music/
-video/audio/sfx/
-video/casts/*.cast
-video/casts/*.events.jsonl
-video/node_modules/
-video/out/

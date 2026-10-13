@@ -52,7 +52,7 @@ def update_key(settings: Settings, provider: str, env_file: str) -> None:
     r = settings.oneclaw_client().secrets.set(settings.vault_id, f"providers/{provider}/api-key", key, type="api_key")
     if r.error:
         sys.exit(f"Could not store the key ({r.meta.status}): {r.error.message}")
-    print(f"Stored the new {provider} key in vault {settings.vault_id}. Next: e2b-oneclaw-verify")
+    print(f"✓ Stored the new {provider} key in vault {settings.vault_id}. Next: e2b-oneclaw-verify")
 
 
 def write_env(path: Path, values: dict[str, str]) -> None:
@@ -96,12 +96,24 @@ def main(argv=None) -> None:
         sys.exit(f"{args.env_file} already names a parent agent and vault. To replace the provider key, run "
                  "`e2b-oneclaw-setup --update-key`; to start over, remove those two lines.")
 
-    key = os.environ.get(PROVIDERS[args.provider]) or getpass.getpass(f"{args.provider} API key (not echoed): ").strip()
+    from rich.console import Console
+    from rich.panel import Panel
+    from rich.text import Text
+
+    from .brand import DIM, print_banner
+
+    con = Console()
+    print_banner(con, subtitle="e2b-oneclaw-setup · a vault for your model key, and the parent agent every sandbox comes from")
+    key = os.environ.get(PROVIDERS[args.provider]) or getpass.getpass(f"  {args.provider} API key (not echoed): ").strip()
     if not key:
         sys.exit("No provider key given.")
-    check_key(args.provider, key)
+    with con.status(f"  Checking the key with {args.provider}…", spinner="dots"):
+        check_key(args.provider, key)
     client = settings.oneclaw_client()
     made = {}
+
+    def done(what, detail=""):
+        con.print(Text.assemble(("  ✓  ", "bold green"), (what, ""), (f"  {detail}" if detail else "", DIM)))
 
     def ok(resp, what):
         if resp.error:
@@ -115,17 +127,24 @@ def main(argv=None) -> None:
 
     vault = ok(client.vaults.create(name=f"{args.name}-vault", description="Model keys for E2B sandboxes (used by 1Claw Shroud)"), "create the vault")
     made["vault"] = vault_id = vault.get("id") or (vault.get("vault") or {}).get("id")
+    done(f"Created vault {args.name}-vault", vault_id)
     ok(client.secrets.set(vault_id, f"providers/{args.provider}/api-key", key, type="api_key"), "store the provider key")
+    done(f"Stored your {args.provider} key in it", f"providers/{args.provider}/api-key · never printed, never on disk here")
     parent = ok(client.agents.create(name=f"{args.name}-parent", description="Parent of one short-lived child agent per E2B sandbox",
                                      shroud_enabled=True, shroud_config=STRICT, vault_ids=[vault_id]), "create the parent agent")
     made["parent"] = parent_id = (parent.get("agent") or parent)["id"]
     ok(client.agents.update(parent_id, memory_enabled=True), "turn on agent memory")
+    done(f"Created parent agent {args.name}-parent", f"{parent_id} · strict screening, memory on")
     ok(client.policies.create(vault_id, principal_type="agent", principal_id=parent_id, secret_path_pattern="providers/**",
                               permissions=["read"]), "let the parent use the provider key")
+    done("Let it use the provider key through 1Claw", "vault policy on providers/**")
     write_env(Path(args.env_file), {"ONECLAW_PARENT_AGENT_ID": parent_id, "ONECLAW_VAULT_ID": vault_id,
                                     "ONECLAW_PROVIDER": args.provider, "ONECLAW_MODEL": model})
-    print(f"Created vault {args.name}-vault ({vault_id}) and parent agent {args.name}-parent ({parent_id}).")
-    print(f"Wrote their IDs, the provider ({args.provider}) and model ({model}) to {args.env_file}. Next: e2b-oneclaw-verify")
+    done(f"Wrote the IDs to {args.env_file}", f"provider {args.provider} · model {model}")
+    con.print()
+    con.print(Panel(Text.assemble(("Ready. ", "bold green"), ("Next:  ", DIM), ("e2b-oneclaw-verify", "bold"),
+                                  ("   then   ", DIM), ("python examples/01_hello.py", "bold")),
+                    border_style="green", expand=False, padding=(0, 2)))
 
 
 if __name__ == "__main__":

@@ -55,17 +55,10 @@ e2b-oneclaw-verify     # proves it works, with live calls (see below); exits non
 python examples/01_hello.py
 ```
 
-`e2b-oneclaw-verify` starts a sandbox the way your code will and checks, from inside and outside:
+`e2b-oneclaw-verify` starts a sandbox the way your code will and checks, from inside and outside, that it holds no
+key, can reach only 1Claw, can still call the model, has poisoned files withheld, and loses its token when it stops:
 
-```
-  PASS  1Claw refuses a request that carries no token (control, from this machine)    # HTTP 402: see below
-  PASS  …but accepts the same request from inside the sandbox: E2B added the token
-  PASS  The token is nowhere inside the sandbox (environment, processes, files)
-  PASS  Web traffic to https://example.com is blocked
-  PASS  A model call through 1Claw Shroud works with no key in the sandbox
-  PASS  1Claw withholds a file that tries to instruct the agent
-  PASS  After the sandbox is gone, its token is revoked
-```
+![e2b-oneclaw-verify: seven live checks, all passing](docs/verify.png)
 
 The control check gets `402 Payment Required` rather than `401`: with no credential at all, 1Claw offers
 pay-per-call (x402). Either way the request is refused.
@@ -191,8 +184,5 @@ pytest -q        # offline: fakes for E2B and 1Claw
 ruff check .
 e2b-oneclaw-verify   # live
 ```
-
-`showcase/` and `video/` hold the launch video's demo and the tooling that renders it; you do not need them to use
-the starter.
 
 MIT licensed.
