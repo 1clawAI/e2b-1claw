@@ -51,8 +51,10 @@ You need:
 - **An [E2B](https://e2b.dev) account and API key.** The free Hobby plan is enough to try it ($100 of credits,
   sandboxes up to 1 hour). E2B's per-host request transforms, which this relies on, are in public beta.
 - **A [1Claw](https://1claw.co) account**, with a user API key (`1ck_…`) or a CLI login.
-- **A model provider key.** OpenRouter works out of the box. For OpenAI, Anthropic or Google, give setup the model
-  to use: `e2b-oneclaw-setup --provider openai --model <a model your account can call>`.
+- **A model provider key, or 1Claw token billing.** OpenRouter works out of the box. For OpenAI, Anthropic or Google,
+  give setup the model to use: `e2b-oneclaw-setup --provider openai --model <a model your account can call>`.
+  Or skip the key entirely: with LLM token billing on in your 1Claw organisation, `e2b-oneclaw-setup --token-billing`
+  has 1Claw call the model (OpenAI or Google; default `gpt-4o-mini`) and bill you per token. See below.
 - **Python 3.10+** or **Node 20+**, depending on the package you use.
 
 ```bash
@@ -112,7 +114,7 @@ flowchart LR
 Starting a sandbox does, in order:
 
 1. Creates a 1Claw child agent under your parent agent, sets its token lifetime (default 5 minutes) and lets it
-   use `providers/**` in your vault, so Shroud can call the model for it.
+   use `providers/**` in your vault, so Shroud can call the model for it (under token billing: no vault access at all).
 2. Stores the child's token as an [E2B secret](https://e2b.dev/docs) and starts the sandbox with network rules:
    egress to `api.1claw.co` and `shroud.1claw.co` only (plus any hosts you allow), and a rule that adds
    `Authorization: Bearer <token>` to requests for those two hosts. The token never enters the sandbox.
@@ -187,7 +189,7 @@ happens: if an attack gets through, they say `NOT BLOCKED`, and an inconclusive 
 | `timeout` | `timeout` | `300` | sandbox lifetime in seconds; tokens are refreshed if it outlives them |
 | `token_ttl_seconds` | `tokenTtlSeconds` | `300` | lifetime of each 1Claw token |
 | `allow_out` | `allowOut` | none | extra hosts the sandbox may reach, e.g. PyPI or `registry.npmjs.org`. They get no token. |
-| `secret_paths` | `secretPaths` | `providers/**` | vault paths the child may use |
+| `secret_paths` | `secretPaths` | `providers/**`, or none under token billing | vault paths the child may use |
 | `envs` | `envs` | none | extra environment variables (do not put secrets here: that is the point) |
 | `name` | `name` | generated | the child agent's name in 1Claw |
 | `template` | `template` | E2B's default | the E2B template to start from |
@@ -218,6 +220,8 @@ still starting is safe. Run it on a schedule if you start many sandboxes.
   egress allowlist as a complete barrier for data that must not leave.
 - **The provider key is usable through 1Claw.** For Shroud to call the model for a child, the child needs read
   access to `providers/**`. Use a provider key with a spending limit, and keep other secrets out of those paths.
+  With `--token-billing` there is no provider key: the vault is empty and the children get no vault access. A
+  hijacked sandbox can still spend on model calls, now on your 1Claw invoice, so watch that usage.
 - **Screening is a filter, not a proof.** 1Claw's verdict lowers the odds that injected text reaches the model; it
   does not make untrusted input safe. Keep tools that act on the world behind policies or approvals.
 

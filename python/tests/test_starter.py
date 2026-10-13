@@ -211,3 +211,48 @@ def test_banner_mark_and_narrow_fallback():
     narrow = Console(width=40, record=True, file=io.StringIO())
     brand.print_banner(narrow)
     assert "1Claw" in narrow.export_text() and "█" not in narrow.export_text()
+
+
+def test_token_billing_sandbox_gets_no_vault_access(fake_e2b):
+    client = FakeOneClaw()
+    oc = make_oc(client)
+    oc.settings.token_billing = True
+    with oc.sandbox():
+        assert not [c for c in client.calls if c[0] == "create_policy"]  # no provider key to read, so no policy at all
+
+
+def _setup_env(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    for k in ("ONECLAW_PARENT_AGENT_ID", "ONECLAW_VAULT_ID", "OPENAI_API_KEY", "OPENROUTER_API_KEY"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("E2B_API_KEY", "e2b_x")
+    monkeypatch.setenv("ONECLAW_API_KEY", "1ck_x")
+
+
+def test_token_billing_setup_stores_no_key(tmp_path, monkeypatch):
+    from e2b_oneclaw import setup_cli
+    _setup_env(tmp_path, monkeypatch)
+    stored, policies = [], []
+    client = NS(billing=NS(llm_token_billing=lambda: ok({"enabled": True, "inference_allowed": True})),
+                vaults=NS(create=lambda **kw: ok({"id": "vault-9"})),
+                secrets=NS(set=lambda *a, **kw: stored.append(a)),
+                agents=NS(create=lambda **kw: ok({"agent": {"id": "parent-9"}}), update=lambda *a, **kw: ok()),
+                policies=NS(create=lambda *a, **kw: policies.append(kw)))
+    monkeypatch.setattr(config.Settings, "oneclaw_client", lambda self: client)
+    monkeypatch.setattr("getpass.getpass", lambda *a: pytest.fail("token billing must not ask for a provider key"))
+    setup_cli.main(["--token-billing", "--env-file", str(tmp_path / ".env")])
+    env = (tmp_path / ".env").read_text()
+    assert not stored and not policies
+    assert "ONECLAW_BILLING=token" in env and "ONECLAW_PROVIDER=openai" in env and "ONECLAW_MODEL=gpt-4o-mini" in env
+
+
+def test_token_billing_setup_refuses_openrouter_and_billing_off(tmp_path, monkeypatch):
+    from e2b_oneclaw import setup_cli
+    _setup_env(tmp_path, monkeypatch)
+    with pytest.raises(SystemExit, match="OpenRouter is not available"):
+        setup_cli.main(["--token-billing", "--provider", "openrouter"])
+    client = NS(billing=NS(llm_token_billing=lambda: ok({"enabled": False})),
+                vaults=NS(create=lambda **kw: pytest.fail("nothing may be created when billing is off")))
+    monkeypatch.setattr(config.Settings, "oneclaw_client", lambda self: client)
+    with pytest.raises(SystemExit, match="not on for this organisation"):
+        setup_cli.main(["--token-billing", "--env-file", str(tmp_path / ".env")])

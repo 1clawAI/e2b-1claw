@@ -36,7 +36,7 @@ export interface SandboxOptions {
   /** Extra hosts the sandbox may reach (for example "registry.npmjs.org"). They get no token. */
   allowOut?: string[];
   envs?: Record<string, string>;
-  /** Vault paths the child may use. Shroud needs the model provider's key, hence the default. */
+  /** Vault paths the child may read. Defaults to providers/** (Shroud needs the provider key), or to none under 1Claw token billing. */
   secretPaths?: string[];
   name?: string;
   /** Upload the in-sandbox helpers (JavaScript and Python) to /home/user/.oneclaw. */
@@ -99,7 +99,8 @@ export class OneClaw {
       t = performance.now();
     };
 
-    const identity = await createIdentity(this.client, s.parentAgentId!, s.vaultId!, { name: opts.name, tokenTtlSeconds, secretPaths: opts.secretPaths });
+    const secretPaths = opts.secretPaths ?? (s.tokenBilling ? [] : ["providers/**"]);
+    const identity = await createIdentity(this.client, s.parentAgentId!, s.vaultId!, { name: opts.name, tokenTtlSeconds, secretPaths });
     lap("1Claw agent");
     const secretName = `oneclaw-${identity.agentId.slice(0, 8)}-${randomBytes(3).toString("hex")}`;
     let sbx: Sandbox | undefined;
