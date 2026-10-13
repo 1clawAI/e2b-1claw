@@ -4,6 +4,7 @@
   ONECLAW_API_KEY           a 1Claw user API key (1ck_...), or leave it out to use a `1claw login` session
   ONECLAW_PARENT_AGENT_ID   written by `e2b-oneclaw-setup`
   ONECLAW_VAULT_ID          written by `e2b-oneclaw-setup`
+  ONECLAW_BILLING           `token` when setup used --token-billing: 1Claw pays the model provider, no key in the vault
 
 The .env is looked for in the working directory, then one level up, so a single .env at the repository root serves
 both python/ and typescript/.
@@ -55,6 +56,7 @@ class Settings:
     oneclaw_token: str | None
     parent_agent_id: str | None
     vault_id: str | None
+    token_billing: bool = False
 
     @classmethod
     def from_env(cls, require_parent: bool = True) -> Settings:
@@ -68,7 +70,8 @@ class Settings:
         if not (api_key or token):
             raise ConfigError("Set ONECLAW_API_KEY (a 1ck_ user key from the 1Claw dashboard), "
                               "or log in with `npx -y @1claw/cli@latest login`.")
-        s = cls(e2b, api_key, token, os.environ.get("ONECLAW_PARENT_AGENT_ID"), os.environ.get("ONECLAW_VAULT_ID"))
+        s = cls(e2b, api_key, token, os.environ.get("ONECLAW_PARENT_AGENT_ID"), os.environ.get("ONECLAW_VAULT_ID"),
+                os.environ.get("ONECLAW_BILLING") == "token")
         if require_parent and not (s.parent_agent_id and s.vault_id):
             raise ConfigError("Run `e2b-oneclaw-setup` once: it creates the parent agent and vault and writes "
                               "ONECLAW_PARENT_AGENT_ID and ONECLAW_VAULT_ID to .env.")
