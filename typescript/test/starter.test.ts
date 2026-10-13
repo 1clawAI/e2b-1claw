@@ -181,3 +181,24 @@ test("the Python helper shipped here is the Python package's own", () => {
   if (!existsSync(python)) return; // outside the repository there is nothing to compare with
   assert.equal(readFileSync(join(here, "../src/inside/oneclaw_sandbox.py"), "utf8"), readFileSync(python, "utf8"));
 });
+
+test("under token billing the sandbox's agent gets no vault access at all", async () => {
+  const { client, calls } = fakeOneClaw();
+  const { e2b } = fakeE2B();
+  await new OneClaw({ ...settings, tokenBilling: true }, client, e2b).withSandbox(async () => {
+    assert.equal(calls.filter(([m, p]) => m === "POST" && p.endsWith("/policies")).length, 0); // no provider key to read
+  });
+});
+
+test("token-billing setup refuses OpenRouter, and --update-key has no key to replace", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const cli = join(here, "../src/cli/setup.ts");
+  const run = (args: string[], env: Record<string, string> = {}) =>
+    spawnSync(join(here, "../node_modules/.bin/tsx"), [cli, ...args], { encoding: "utf8", cwd: mkdtempSync(join(tmpdir(), "setup-")), env: { ...savedEnv, ...env } });
+  const openrouter = run(["--token-billing", "--provider", "openrouter"]);
+  assert.notEqual(openrouter.status, 0);
+  assert.match(openrouter.stderr, /OpenRouter is not available under 1Claw token billing/);
+  const update = run(["--update-key"], { E2B_API_KEY: "e2b_x", ONECLAW_API_KEY: "1ck_x", ONECLAW_PARENT_AGENT_ID: "p", ONECLAW_VAULT_ID: "v", ONECLAW_BILLING: "token" });
+  assert.notEqual(update.status, 0);
+  assert.match(update.stderr, /no provider key to replace/);
+});
