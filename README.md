@@ -222,6 +222,11 @@ still starting is safe. Run it on a schedule if you start many sandboxes.
   access to `providers/**`. Use a provider key with a spending limit, and keep other secrets out of those paths.
   With `--token-billing` there is no provider key: the vault is empty and the children get no vault access. A
   hijacked sandbox can still spend on model calls, now on your 1Claw invoice, so watch that usage.
+- **A sandbox may list your vault, but sees only what its policies allow.** Listing the secrets of the vault its
+  parent is bound to returns `200`, but the list is filtered by the sandbox's policies: with none (the token-billing
+  default) it is empty even when the vault holds secrets, and every other vault returns `403`. Secret names do not
+  leak. Note that a child created without `vault_ids` inherits all of its parent's vaults, which is why this starter
+  always binds exactly one.
 - **Screening is a filter, not a proof.** 1Claw's verdict lowers the odds that injected text reaches the model; it
   does not make untrusted input safe. Keep tools that act on the world behind policies or approvals.
 
