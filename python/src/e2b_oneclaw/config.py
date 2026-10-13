@@ -4,6 +4,9 @@
   ONECLAW_API_KEY           a 1Claw user API key (1ck_...), or leave it out to use a `1claw login` session
   ONECLAW_PARENT_AGENT_ID   written by `e2b-oneclaw-setup`
   ONECLAW_VAULT_ID          written by `e2b-oneclaw-setup`
+
+The .env is looked for in the working directory, then one level up, so a single .env at the repository root serves
+both python/ and typescript/.
 """
 from __future__ import annotations
 
@@ -56,6 +59,7 @@ class Settings:
     @classmethod
     def from_env(cls, require_parent: bool = True) -> Settings:
         load_dotenv()
+        load_dotenv(Path("..") / ".env")
         e2b = os.environ.get("E2B_API_KEY")
         if not e2b:
             raise ConfigError("Set E2B_API_KEY (https://e2b.dev/dashboard), in the environment or in .env.")

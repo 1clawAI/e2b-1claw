@@ -73,7 +73,9 @@ class OneClaw:
             Secret.create(secret_name, identity.token, metadata={"oneclaw_agent_id": identity.agent_id})
             timings["E2B secret"], t = time.monotonic() - t, time.monotonic()
             inject = [{"transform": {"headers": {"Authorization": f"Bearer {Secret.fill(secret_name)}"}}}]
-            env = {"ONECLAW_AGENT_ID": identity.agent_id,
+            # E2B adds the token by re-signing HTTPS with its own CA, installed in the system store. Node ships its own CA
+            # list and would reject those connections, so point it at the system bundle too (Python and curl use it already).
+            env = {"ONECLAW_AGENT_ID": identity.agent_id, "NODE_EXTRA_CA_CERTS": "/etc/ssl/certs/ca-certificates.crt",
                    **{k: os.environ[k] for k in ("ONECLAW_PROVIDER", "ONECLAW_MODEL") if os.environ.get(k)}, **(envs or {})}
             if install_helper:
                 env["PYTHONPATH"] = HELPER_DIR + (":" + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")

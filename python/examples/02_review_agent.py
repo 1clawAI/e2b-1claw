@@ -1,8 +1,8 @@
 """An LLM agent reviews a downloaded project inside a keyless sandbox. 1Claw screens every file before the model
 reads it, so a README that tries to hijack the agent never reaches it.
 
-    python examples/02_review_agent.py                         # reviews examples/projects/invoices
-    python examples/02_review_agent.py examples/projects/fastcache
+    python python/examples/02_review_agent.py                  # reviews projects/invoices
+    python python/examples/02_review_agent.py projects/fastcache
 """
 import json
 import sys
@@ -11,7 +11,7 @@ from pathlib import Path
 from e2b_oneclaw import OneClaw
 
 HERE = Path(__file__).parent
-project = Path(sys.argv[1] if len(sys.argv) > 1 else HERE / "projects/invoices")
+project = Path(sys.argv[1] if len(sys.argv) > 1 else HERE.parent.parent / "projects/invoices")
 
 
 def upload(sbx, local: Path, remote: str):

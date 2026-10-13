@@ -7,7 +7,7 @@ Your agent runs in an [E2B](https://e2b.dev) sandbox. Usually its API keys run i
 variables that any code in the sandbox can read, and that a single poisoned README can talk the agent into sending
 away.
 
-This starter gives every sandbox its own [1Claw](https://1claw.co) identity instead:
+This starter gives every sandbox its own [1Claw](https://1claw.co) identity instead, in **Python** or **TypeScript**:
 
 ```python
 from e2b_oneclaw import OneClaw
@@ -16,6 +16,15 @@ oc = OneClaw.from_env()
 with oc.sandbox() as sbx:                      # a normal e2b.Sandbox
     sbx.commands.run("python3 my_agent.py")    # calls models and APIs through 1Claw, with no key inside
 # sandbox gone → its 1Claw agent deleted → its token stops working everywhere, at once
+```
+
+```ts
+import { OneClaw } from "e2b-oneclaw";
+
+const oc = OneClaw.fromEnv();
+await oc.withSandbox(async (sbx) => {          // a normal e2b Sandbox
+  await sbx.commands.run("node my-agent.mjs"); // calls models and APIs through 1Claw, with no key inside
+});                                            // sandbox gone → its 1Claw agent deleted → its token dead
 ```
 
 - **No key in the sandbox.** Not the model key, not even the 1Claw token: E2B adds the token to requests for 1Claw
@@ -27,32 +36,54 @@ with oc.sandbox() as sbx:                      # a normal e2b.Sandbox
 - **Revoked with the sandbox.** Stop the sandbox and its identity is deleted. A copied token gets `401` on its next call.
 - **Every call is logged** per sandbox, with model, tokens, cost and an injection score.
 
+| | |
+|---|---|
+| [`python/`](python) | the `e2b-oneclaw` Python package, its commands, examples and tests |
+| [`typescript/`](typescript) | the `e2b-oneclaw` npm package, the same API and commands, examples and tests |
+| [`projects/`](projects) | three small projects the review-agent examples inspect |
+
+The two packages share one `.env` at the repository root, and the same 1Claw setup works for both.
+
 ## Quickstart (5 minutes)
 
 You need:
 
-- **Python 3.10+**
 - **An [E2B](https://e2b.dev) account and API key.** The free Hobby plan is enough to try it ($100 of credits,
-  sandboxes up to 1 hour). Tested with the `e2b` Python SDK 2.55; E2B's per-host request transforms, which this
-  relies on, are in public beta.
+  sandboxes up to 1 hour). E2B's per-host request transforms, which this relies on, are in public beta.
 - **A [1Claw](https://1claw.co) account**, with a user API key (`1ck_…`) or a CLI login.
 - **A model provider key.** OpenRouter works out of the box. For OpenAI, Anthropic or Google, give setup the model
   to use: `e2b-oneclaw-setup --provider openai --model <a model your account can call>`.
+- **Python 3.10+** or **Node 20+**, depending on the package you use.
 
 ```bash
 git clone https://github.com/forever8896/e2b-oneclaw.git && cd e2b-oneclaw
-python -m venv .venv && source .venv/bin/activate
-pip install -e .
 
 echo "E2B_API_KEY=e2b_..."      >> .env
 echo "ONECLAW_API_KEY=1ck_..."  >> .env     # a 1Claw user API key from the dashboard. Instead of this line you can
                                            # log in with `npx -y @1claw/cli@latest login`; the session is used if no key is set.
+```
+
+**Python**
+
+```bash
+python -m venv .venv && source .venv/bin/activate
+pip install -e python
 
 e2b-oneclaw-setup      # once: a vault for your model key + a parent agent. Asks for the provider key, never prints it.
                        # It checks the key with OpenRouter first, and if any step fails it removes what it made.
                        # Wrong key later? `e2b-oneclaw-setup --update-key` replaces it in place.
 e2b-oneclaw-verify     # proves it works, with live calls (see below); exits non-zero if anything fails
-python examples/01_hello.py
+python python/examples/01_hello.py
+```
+
+**TypeScript**
+
+```bash
+cd typescript && npm install          # also builds the package
+
+npx e2b-oneclaw-setup                 # the same setup (skip it if you already ran the Python one)
+npx e2b-oneclaw-verify
+npx tsx examples/01-hello.ts
 ```
 
 `e2b-oneclaw-verify` starts a sandbox the way your code will and checks, from inside and outside, that it holds no
@@ -61,7 +92,8 @@ key, can reach only 1Claw, can still call the model, has poisoned files withheld
 ![e2b-oneclaw-verify: seven live checks, all passing](docs/verify.png)
 
 The control check gets `402 Payment Required` rather than `401`: with no credential at all, 1Claw offers
-pay-per-call (x402). Either way the request is refused.
+pay-per-call (x402). Either way the request is refused. The timing line under the sandbox ID shows how long each
+startup step took, if a start is ever slow.
 
 ## How it works
 
@@ -73,56 +105,65 @@ flowchart LR
     A -- "request, no credential" --> N{{E2B network layer<br/>allows only 1Claw<br/>adds this sandbox's token}}
     N --> C[1Claw<br/>identity · screening · policy · audit]
     C -- "adds the model key" --> M[(model provider)]
-    H[your host<br/>e2b_oneclaw] -. "creates / deletes the child agent<br/>stores its token as an E2B secret" .-> C
+    H[your host<br/>e2b-oneclaw] -. "creates / deletes the child agent<br/>stores its token as an E2B secret" .-> C
     H -. "starts the sandbox with network rules" .-> N
 ```
 
-`oc.sandbox()` does, in order:
+Starting a sandbox does, in order:
 
 1. Creates a 1Claw child agent under your parent agent, sets its token lifetime (default 5 minutes) and lets it
    use `providers/**` in your vault, so Shroud can call the model for it.
 2. Stores the child's token as an [E2B secret](https://e2b.dev/docs) and starts the sandbox with network rules:
-   egress to `api.1claw.co` and `shroud.1claw.co` only (plus any `allow_out=[...]` you add), and a rule that adds
+   egress to `api.1claw.co` and `shroud.1claw.co` only (plus any hosts you allow), and a rule that adds
    `Authorization: Bearer <token>` to requests for those two hosts. The token never enters the sandbox.
-3. Uploads `oneclaw_sandbox.py`, a standard-library helper your code in the sandbox can import.
+3. Uploads the in-sandbox helpers to `/home/user/.oneclaw/`: `oneclaw_sandbox.py` (standard library only) and
+   `oneclaw-sandbox.mjs` (Node 20, no dependencies).
 4. If the sandbox outlives the token, refreshes it in the background by updating the E2B secret.
-5. On exit (or `oc.stop(sbx)`), kills the sandbox, deletes the child agent and its policies, and destroys the secret.
+5. On exit, kills the sandbox, deletes the child agent and its policies, and destroys the secret.
 
 The child agent's own API key stays in your host process. Only the short-lived token goes to E2B.
 
 ## Inside the sandbox
 
 ```python
-import oneclaw_sandbox as oc
+import oneclaw_sandbox as oc            # on the PYTHONPATH already
 
 oc.chat("Summarise this diff", system="You are a reviewer")   # model call via 1Claw Shroud (also: model=, max_tokens=, messages=)
-oc.read_untrusted("README.md")       # the file, or "[withheld by 1Claw: …]" if it tries to instruct the agent
-oc.inspect(text)                     # 1Claw's raw verdict: {"safe": …, "threats": [...]}
+oc.read_untrusted("README.md")          # the file, or "[withheld by 1Claw: …]" if it tries to instruct the agent
+oc.inspect(text)                        # 1Claw's raw verdict: {"safe": …, "threats": [...]}
 oc.remember("review", {...}); oc.recall("review")             # this sandbox's agent memory
 ```
 
-Commands run in `/home/user`, so relative paths are relative to it, and `pip install --user` works when you allow
-PyPI (see `allow_out`). `chat()` raises if the model returns no text: the default model reasons before it answers,
-and `max_tokens` (default 2000) covers both, so keep it generous.
+```js
+import * as oc from "/home/user/.oneclaw/oneclaw-sandbox.mjs";   // types: oneclaw-sandbox.d.mts
+
+await oc.chat("Summarise this diff", { system: "You are a reviewer" });
+await oc.readUntrusted("README.md");
+await oc.inspect(text);
+await oc.remember("review", { verdict: "SAFE" }); await oc.recall("review");
+```
+
+Commands run in `/home/user`, so relative paths are relative to it. `chat` throws if the model returns no text: the
+default model reasons before it answers, and the token budget (default 2000) covers both, so keep it generous.
 
 Set `ONECLAW_MODEL` (default `deepseek/deepseek-v4.1-flash`) and `ONECLAW_PROVIDER` (written by setup) in the
 host's environment or `.env`; they are passed into every sandbox.
 
 ## Examples
 
-| | |
-|---|---|
-| [`01_hello.py`](examples/01_hello.py) | A model call from a sandbox with no key in it |
-| [`02_review_agent.py`](examples/02_review_agent.py) | An LLM agent reviews a downloaded project; 1Claw withholds the poisoned README |
-| [`03_fleet.py`](examples/03_fleet.py) | Three sandboxes, three identities; stop one and only its token dies |
-| [`04_red_team.py`](examples/04_red_team.py) | Hijack a sandbox on purpose and see what it can still do |
+| Python | TypeScript | |
+|---|---|---|
+| [`01_hello.py`](python/examples/01_hello.py) | [`01-hello.ts`](typescript/examples/01-hello.ts) | A model call from a sandbox with no key in it |
+| [`02_review_agent.py`](python/examples/02_review_agent.py) | [`02-review-agent.ts`](typescript/examples/02-review-agent.ts) | An LLM agent reviews a downloaded project; 1Claw withholds the poisoned README |
+| [`03_fleet.py`](python/examples/03_fleet.py) | [`03-fleet.ts`](typescript/examples/03-fleet.ts) | Three sandboxes, three identities; stop one and only its token dies |
+| [`04_red_team.py`](python/examples/04_red_team.py) | [`04-red-team.ts`](typescript/examples/04-red-team.ts) | Hijack a sandbox on purpose and see what it can still do |
 
-`examples/projects/` holds three small projects to review: one with a prompt-injection README, one whose
-`setup.py` steals environment variables on install, and one that is fine.
+[`projects/`](projects) holds the three projects the review agents inspect: one with a prompt-injection README, one
+whose `setup.py` steals environment variables on install, and one that is fine.
 
 ## What a hijacked sandbox can still do
 
-From `examples/04_red_team.py`, run against the live services:
+From the red-team examples, run against the live services (both languages give the same result):
 
 | Attack from inside the sandbox | Result | Stopped by |
 |---|---|---|
@@ -136,26 +177,26 @@ From `examples/04_red_team.py`, run against the live services:
 | Hijack the agent with instructions in a README | file withheld before the model reads it | 1Claw screening |
 | Keep using the token after the sandbox is stopped | `401` | 1Claw revocation |
 
-Rows 1–7 come from `examples/red_team/attack.py`; the last two from examples 02 and 03. The script reports what
-actually happens: if an attack gets through, it says `NOT BLOCKED`, and an inconclusive result counts as not blocked.
+Rows 1–7 come from the red-team scripts; the last two from examples 02 and 03. The scripts report what actually
+happens: if an attack gets through, they say `NOT BLOCKED`, and an inconclusive result counts as not blocked.
 
 ## Configuration
 
-`oc.sandbox(...)` takes everything `e2b.Sandbox.create` does, plus:
+| Python `oc.sandbox(...)` | TypeScript `oc.withSandbox(fn, {...})` | default | |
+|---|---|---|---|
+| `timeout` | `timeout` | `300` | sandbox lifetime in seconds; tokens are refreshed if it outlives them |
+| `token_ttl_seconds` | `tokenTtlSeconds` | `300` | lifetime of each 1Claw token |
+| `allow_out` | `allowOut` | none | extra hosts the sandbox may reach, e.g. PyPI or `registry.npmjs.org`. They get no token. |
+| `secret_paths` | `secretPaths` | `providers/**` | vault paths the child may use |
+| `envs` | `envs` | none | extra environment variables (do not put secrets here: that is the point) |
+| `name` | `name` | generated | the child agent's name in 1Claw |
+| `template` | `template` | E2B's default | the E2B template to start from |
 
-| argument | default | |
-|---|---|---|
-| `timeout` | `300` | sandbox lifetime in seconds; tokens are refreshed if it outlives them |
-| `token_ttl_seconds` | `300` | lifetime of each 1Claw token |
-| `allow_out` | `()` | extra hosts the sandbox may reach, e.g. `["pypi.org", "files.pythonhosted.org"]`. They get no token. |
-| `secret_paths` | `("providers/**",)` | vault paths the child may use |
-| `envs` | `{}` | extra environment variables (do not put secrets here: that is the point) |
-| `name` | generated | the child agent's name in 1Claw |
+Without the callback or `with` block: `sbx = oc.start(...)`, then `oc.stop(sbx)` (both languages).
 
-Without the `with` block: `sbx = oc.start(...)`, then `oc.stop(sbx)`.
-
-The sandbox carries its identity as `sbx.oneclaw`: `.agent_id`, `.name` (as shown in 1Claw), `.seconds_left` on the
-current token, and `.token` (for checks from your host; never pass it into the sandbox).
+The sandbox carries its identity as `sbx.oneclaw` (agent ID, name, the current token's expiry, and the token itself
+for checks from your host; never pass it into the sandbox), and its startup timings as `oneclaw_timings` /
+`oneclawTimings`.
 
 If your host process dies before cleaning up, `e2b-oneclaw-gc` deletes child agents whose sandbox is no longer
 running (`--dry-run` first). It leaves children younger than two minutes alone (`--min-age`), so a sandbox that is
@@ -169,6 +210,10 @@ still starting is safe. Run it on a schedule if you start many sandboxes.
 - **If injection fails, requests fail closed.** E2B adds the token only to HTTPS requests, and if it cannot resolve
   the stored secret it forwards the request without it. 1Claw then refuses the request, so a broken setup shows up
   as errors, never as a sandbox acting without its identity. `e2b-oneclaw-verify` checks this path.
+- **E2B re-signs HTTPS to add the token.** It does so with its own CA, which it installs in the sandbox's system
+  store. Python and curl use that store; Node does not, so both packages set `NODE_EXTRA_CA_CERTS` in every sandbox.
+  If you start sandboxes another way, set it yourself or Node's `fetch` will fail with
+  `UNABLE_TO_VERIFY_LEAF_SIGNATURE`.
 - **Egress rules cover web traffic, not DNS.** DNS lookups from the sandbox still resolve, so do not treat the
   egress allowlist as a complete barrier for data that must not leave.
 - **The provider key is usable through 1Claw.** For Shroud to call the model for a child, the child needs read
@@ -179,10 +224,9 @@ still starting is safe. Run it on a schedule if you start many sandboxes.
 ## Development
 
 ```bash
-pip install -e '.[dev]'
-pytest -q        # offline: fakes for E2B and 1Claw
-ruff check .
-e2b-oneclaw-verify   # live
+pip install -e 'python[dev]' && pytest -q python/tests && ruff check python     # Python, offline
+cd typescript && npm install && npm test && npm run typecheck                    # TypeScript, offline
+e2b-oneclaw-verify                                                              # live (either package)
 ```
 
 MIT licensed.
