@@ -15,9 +15,9 @@ export interface Threat { type?: string; pattern?: string; severity?: string; [k
 export interface Verdict { safe: boolean; threats?: Threat[]; [k: string]: unknown }
 export interface ChatMessage { role: "system" | "user" | "assistant"; content: string }
 
-export declare function request<T = any>(method: string, url: string, body?: unknown, headers?: Record<string, string>): Promise<T>;
+export declare function request<T = any>(method: string, url: string, body?: unknown, headers?: Record<string, string>, timeoutMs?: number): Promise<T>;
 /** One model call through 1Claw Shroud. Throws on an empty reply. */
-export declare function chat(prompt?: string | null, opts?: { messages?: ChatMessage[]; system?: string; model?: string; maxTokens?: number; provider?: string }): Promise<string>;
+export declare function chat(prompt?: string | null, opts?: { messages?: ChatMessage[]; system?: string; model?: string; maxTokens?: number; provider?: string; timeoutMs?: number }): Promise<string>;
 /** 1Claw's verdict on untrusted text. */
 export declare function inspect(text: string, context?: string): Promise<Verdict>;
 /** The threats in a verdict that try to instruct the agent. */

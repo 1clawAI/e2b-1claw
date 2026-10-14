@@ -32,12 +32,12 @@ export class OneClawError extends Error {
   }
 }
 
-export async function request(method, url, body, headers = {}) {
+export async function request(method, url, body, headers = {}, timeoutMs = 120_000) {
   const res = await fetch(url, {
     method,
     headers: { "Content-Type": "application/json", "User-Agent": "e2b-oneclaw/1", ...headers },
     body: body === undefined ? undefined : JSON.stringify(body),
-    signal: AbortSignal.timeout(120_000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   const text = await res.text();
   if (!res.ok) throw new OneClawError(res.status, text.slice(0, 300));
@@ -48,12 +48,12 @@ export async function request(method, url, body, headers = {}) {
  * One model call through 1Claw Shroud. Returns the reply text.
  * maxTokens includes any reasoning the model does before answering; an empty reply throws instead of returning "".
  */
-export async function chat(prompt, { messages = [], system, model, maxTokens = 2000, provider } = {}) {
+export async function chat(prompt, { messages = [], system, model, maxTokens = 2000, provider, timeoutMs = 300_000 } = {}) {
   const msgs = [...messages];
   if (system) msgs.unshift({ role: "system", content: system });
   if (prompt !== undefined && prompt !== null) msgs.push({ role: "user", content: prompt });
   const out = await request("POST", `${SHROUD}/v1/chat/completions`, { model: model ?? MODEL, max_tokens: maxTokens, messages: msgs },
-    { "X-Shroud-Provider": provider ?? PROVIDER });
+    { "X-Shroud-Provider": provider ?? PROVIDER }, timeoutMs);
   const choice = out.choices[0];
   const text = choice.message?.content ?? "";
   if (!text.trim()) {

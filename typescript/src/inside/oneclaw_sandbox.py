@@ -43,18 +43,19 @@ def request(method, url, body=None, headers=None, timeout=120):
         raise OneClawError(e.code, e.read()[:300].decode(errors="replace")) from None
 
 
-def chat(prompt=None, *, messages=None, system=None, model=None, max_tokens=2000, provider=None):
+def chat(prompt=None, *, messages=None, system=None, model=None, max_tokens=2000, provider=None, timeout=300):
     """One model call through 1Claw Shroud. Returns the reply text.
 
     max_tokens includes any reasoning the model does before it answers: reasoning models (like the default) can spend
-    a small budget entirely on thinking, so an empty reply raises instead of returning ''."""
+    a small budget entirely on thinking, so an empty reply raises instead of returning ''. A long prompt with a big
+    budget can take minutes, hence the generous timeout (seconds)."""
     msgs = list(messages or [])
     if system:
         msgs.insert(0, {"role": "system", "content": system})
     if prompt is not None:
         msgs.append({"role": "user", "content": prompt})
     out = request("POST", f"{SHROUD}/v1/chat/completions", {"model": model or MODEL, "max_tokens": max_tokens, "messages": msgs},
-                  headers={"X-Shroud-Provider": provider or PROVIDER})
+                  headers={"X-Shroud-Provider": provider or PROVIDER}, timeout=timeout)
     choice = out["choices"][0]
     text = choice["message"].get("content") or ""
     if not text.strip():

@@ -40,7 +40,8 @@ await oc.withSandbox(async (sbx) => {          // a normal e2b Sandbox
 |---|---|
 | [`python/`](python) | the `e2b-oneclaw` Python package, its commands, examples and tests |
 | [`typescript/`](typescript) | the `e2b-oneclaw` npm package, the same API and commands, examples and tests |
-| [`projects/`](projects) | three small projects the review-agent examples inspect |
+| [`agents/`](agents) | the agents that run inside the sandbox (data analyst, PR reviewer) and a GitHub Action |
+| [`projects/`](projects), [`datasets/`](datasets) | sample projects, a demo pull request and sample data the examples use |
 
 The two packages share one `.env` at the repository root, and the same 1Claw setup works for both.
 
@@ -159,9 +160,35 @@ host's environment or `.env`; they are passed into every sandbox.
 | [`02_review_agent.py`](python/examples/02_review_agent.py) | [`02-review-agent.ts`](typescript/examples/02-review-agent.ts) | An LLM agent reviews a downloaded project; 1Claw withholds the poisoned README |
 | [`03_fleet.py`](python/examples/03_fleet.py) | [`03-fleet.ts`](typescript/examples/03-fleet.ts) | Three sandboxes, three identities; stop one and only its token dies |
 | [`04_red_team.py`](python/examples/04_red_team.py) | [`04-red-team.ts`](typescript/examples/04-red-team.ts) | Hijack a sandbox on purpose and see what it can still do |
+| [`05_data_analyst.py`](python/examples/05_data_analyst.py) | [`05-data-analyst.ts`](typescript/examples/05-data-analyst.ts) | **An AI data analyst**: ask a question about a CSV; the model writes and runs the analysis and returns an answer and a chart |
+| [`06_pr_review.py`](python/examples/06_pr_review.py) | [`06-pr-review.ts`](typescript/examples/06-pr-review.ts) | **AI review for pull requests**, forks included: tests run in the sandbox, the review is posted to GitHub |
 
 [`projects/`](projects) holds the three projects the review agents inspect: one with a prompt-injection README, one
 whose `setup.py` steals environment variables on install, and one that is fine.
+
+### Built to build on
+
+**An AI data analyst** (`05`). The classic code-interpreter app: hand it a CSV and a question, and the model writes
+pandas code, runs it, fixes its own errors and comes back with an answer and a chart. Model-written code is the riskiest
+thing an app can run; here it runs in a sandbox with no credentials and no internet. The data itself is untrusted
+too: every free-text value is screened by 1Claw first, and the sample's poisoned customer note never reaches the model.
+
+```bash
+python python/examples/05_data_analyst.py                                  # sample orders data
+python python/examples/05_data_analyst.py sales.csv "What drives churn? Chart it."
+```
+
+**AI review for pull requests** (`06`). Reviewing PRs from forks is where CI secrets usually leak: untrusted code runs
+next to them, and the PR's own text and `CLAUDE.md` files can carry instructions for the AI. Here the PR is checked
+out and its tests run inside the sandbox, with only the package registries and GitHub reachable and no token anywhere
+in it; 1Claw screens the description, agent-instruction files and diff before the model reads them. The model returns
+a verdict and line-level findings, and `--post` puts them on the PR. [`agents/github-action.yml`](agents/github-action.yml)
+runs it on every pull request.
+
+```bash
+python python/examples/06_pr_review.py                                     # an offline demo PR with a planted bug
+python python/examples/06_pr_review.py owner/repo#123 --post               # a public PR, review posted as a comment
+```
 
 ## What a hijacked sandbox can still do
 
