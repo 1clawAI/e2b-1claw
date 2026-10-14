@@ -1,6 +1,7 @@
 /**
- * Where the starter finds its settings: the environment, then a .env file in the working directory, then one level
- * up (so a single .env at the repository root serves both python/ and typescript/).
+ * Where the starter finds its settings: the environment, then the .env named by ONECLAW_ENV_FILE (or passed as
+ * `envFile`), else the nearest .env found by walking up from the working directory. A single .env at the repository
+ * root serves python/, typescript/ and your own projects in it.
  *
  *   E2B_API_KEY               from https://e2b.dev/dashboard
  *   ONECLAW_API_KEY           a 1Claw user API key (1ck_...), or leave it out to use a `1claw login` session
@@ -10,7 +11,7 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { createClient, type OneclawClient } from "@1claw/sdk";
 
 export const API = "https://api.1claw.co";
@@ -55,9 +56,19 @@ export interface Settings {
   tokenBilling?: boolean;
 }
 
-export function settingsFromEnv({ requireParent = true } = {}): Settings {
-  loadDotenv(".env");
-  loadDotenv(join("..", ".env"));
+/** The nearest .env in `start` (default: the working directory) or any directory above it. */
+export function findDotenv(start = process.cwd()): string | undefined {
+  for (let dir = resolve(start); ; dir = dirname(dir)) {
+    if (existsSync(join(dir, ".env"))) return join(dir, ".env");
+    if (dirname(dir) === dir) return undefined;
+  }
+}
+
+export function settingsFromEnv({ requireParent = true, envFile }: { requireParent?: boolean; envFile?: string } = {}): Settings {
+  const explicit = envFile ?? process.env.ONECLAW_ENV_FILE;
+  if (explicit && !existsSync(explicit)) throw new ConfigError(`No such .env file: ${explicit}`);
+  const found = explicit ?? findDotenv();
+  if (found) loadDotenv(found);
   const e2bApiKey = process.env.E2B_API_KEY;
   if (!e2bApiKey) throw new ConfigError("Set E2B_API_KEY (https://e2b.dev/dashboard), in the environment or in .env.");
   const oneclawApiKey = process.env.ONECLAW_API_KEY || undefined;

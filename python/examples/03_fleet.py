@@ -2,6 +2,11 @@
 
     python examples/03_fleet.py
 """
+import sys as _sys
+
+if {"-h", "--help"} & set(_sys.argv[1:]):
+    raise SystemExit(__doc__)
+
 import concurrent.futures as cf
 import json
 import urllib.error

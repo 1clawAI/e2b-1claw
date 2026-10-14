@@ -3,6 +3,11 @@ red_team/attack.py, which tries what an attacker inside would try, against its n
 
     python examples/04_red_team.py
 """
+import sys as _sys
+
+if {"-h", "--help"} & set(_sys.argv[1:]):
+    raise SystemExit(__doc__)
+
 import json
 from pathlib import Path
 

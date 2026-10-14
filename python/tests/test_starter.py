@@ -285,3 +285,12 @@ def test_set_limits_merges_into_the_parent_config(tmp_path, monkeypatch):
     monkeypatch.setattr(config.Settings, "oneclaw_client", lambda self: client)
     setup_cli.main(["--set-limits", "--model", "m-1", "--daily-budget", "2"])
     assert sent["shroud_config"] == {"pii_policy": "redact", "injection_threshold": 0.5, "allowed_models": ["m-1"], "daily_budget_usd": 2.0}
+
+
+def test_the_nearest_dotenv_is_found_by_walking_up(tmp_path, monkeypatch):
+    (tmp_path / ".env").write_text("X=1\n")
+    deep = tmp_path / "a" / "b"
+    deep.mkdir(parents=True)
+    assert config.find_dotenv(deep) == tmp_path / ".env"
+    with pytest.raises(config.ConfigError, match="No such .env file"):
+        config.Settings.from_env(env_file=tmp_path / "missing.env")

@@ -6,8 +6,8 @@
   ONECLAW_VAULT_ID          written by `e2b-oneclaw-setup`
   ONECLAW_BILLING           `token` when setup used --token-billing: 1Claw pays the model provider, no key in the vault
 
-The .env is looked for in the working directory, then one level up, so a single .env at the repository root serves
-both python/ and typescript/.
+The .env is the one named by ONECLAW_ENV_FILE (or passed as `env_file`), else the nearest .env found by walking up from
+the working directory: a single .env at the repository root serves python/, typescript/ and your own projects in it.
 """
 from __future__ import annotations
 
@@ -39,6 +39,15 @@ def load_dotenv(path: str | os.PathLike = ".env") -> None:
             os.environ.setdefault(key.strip(), value.strip().strip("'\""))
 
 
+def find_dotenv(start: str | os.PathLike | None = None) -> Path | None:
+    """The nearest .env in `start` (default: the working directory) or any directory above it."""
+    here = Path(start or Path.cwd()).resolve()
+    for d in (here, *here.parents):
+        if (d / ".env").is_file():
+            return d / ".env"
+    return None
+
+
 def cli_session_token() -> str | None:
     """The token `npx @1claw/cli login` stores, if it is still valid for a few minutes."""
     try:
@@ -59,9 +68,16 @@ class Settings:
     token_billing: bool = False
 
     @classmethod
-    def from_env(cls, require_parent: bool = True) -> Settings:
-        load_dotenv()
-        load_dotenv(Path("..") / ".env")
+    def from_env(cls, require_parent: bool = True, env_file: str | os.PathLike | None = None) -> Settings:
+        explicit = env_file or os.environ.get("ONECLAW_ENV_FILE")
+        if explicit:
+            if not Path(explicit).is_file():
+                raise ConfigError(f"No such .env file: {explicit}")
+            load_dotenv(explicit)
+        else:
+            found = find_dotenv()
+            if found:
+                load_dotenv(found)
         e2b = os.environ.get("E2B_API_KEY")
         if not e2b:
             raise ConfigError("Set E2B_API_KEY (https://e2b.dev/dashboard), in the environment or in .env.")

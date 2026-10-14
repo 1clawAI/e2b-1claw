@@ -210,3 +210,13 @@ test("setup rejects a daily budget that is not a number", async () => {
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /--daily-budget takes a number/);
 });
+
+test("the nearest .env is found by walking up, and an explicit one must exist", async () => {
+  const { findDotenv } = await import("../src/config.js");
+  const root = mkdtempSync(join(tmpdir(), "envroot-"));
+  writeFileSync(join(root, ".env"), "X=1\n");
+  const deep = join(root, "a", "b");
+  (await import("node:fs")).mkdirSync(deep, { recursive: true });
+  assert.equal(findDotenv(deep), join(root, ".env"));
+  assert.throws(() => settingsFromEnv({ envFile: join(root, "missing.env") }), /No such .env file/);
+});

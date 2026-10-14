@@ -4,6 +4,9 @@
  *     npx tsx examples/03-fleet.ts
  */
 import { OneClaw } from "../src/index.js";
+import { helpIfAsked } from "./usage.js";
+
+helpIfAsked(import.meta.url);
 
 async function statusFromOutside(token: string): Promise<number> {
   const res = await fetch("https://api.1claw.co/v1/shroud/inspect-content", {

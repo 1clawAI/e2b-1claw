@@ -2,6 +2,11 @@
 
     python examples/01_hello.py
 """
+import sys as _sys
+
+if {"-h", "--help"} & set(_sys.argv[1:]):
+    raise SystemExit(__doc__)
+
 from e2b_oneclaw import OneClaw
 
 oc = OneClaw.from_env()

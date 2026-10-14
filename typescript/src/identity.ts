@@ -54,7 +54,9 @@ export interface IdentityOptions {
 }
 
 export async function createIdentity(client: OneclawHttp, parentAgentId: string, vaultId: string, opts: IdentityOptions = {}): Promise<SandboxIdentity> {
-  const stamp = new Date().toISOString().slice(5, 19).replace(/[-:T]/g, "").replace(/^(\d{4})/, "$1-");
+  const d = new Date(); // local time, like the Python package's names
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const stamp = `${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
   const name = opts.name ?? `e2b-${stamp}-${randomBytes(2).toString("hex")}`;
   // The TypeScript SDK has no helper for child agents yet, so this goes through its authenticated HTTP layer.
   const created = await call<{ agent: { id: string }; api_key: string }>(client, "POST", `/v1/agents/${parentAgentId}/children`,

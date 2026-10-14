@@ -66,20 +66,36 @@ def split_diff(diff):
 
 def run_tests(repo):
     """Install the PR's dependencies and run its tests, inside the sandbox. Returns (ran, passed, summary)."""
-    def sh(cmd, timeout):
+    setup_errors = []
+
+    def sh(cmd, timeout, setup=False):
         r = subprocess.run(cmd, shell=True, cwd=repo, capture_output=True, text=True, timeout=timeout, check=False)
-        return r.returncode, (r.stdout + r.stderr)[-3000:]
+        out = (r.stdout + r.stderr)[-3000:]
+        if setup and r.returncode:
+            lines = [ln.strip() for ln in out.splitlines() if not ln.strip().startswith(("note:", "hint:"))]
+            specific = [ln for ln in lines if re.search(r"\b\w+(Error|Exception)\b", ln) and "exited-with-error" not in ln]
+            general = [ln for ln in lines if re.search(r"error|refused|not found|No matching", ln, re.IGNORECASE)]
+            setup_errors.append((specific or general or [out.strip()[-200:]])[-1][:200])
+        return r.returncode, out
     try:
         if any(os.path.exists(os.path.join(repo, f)) for f in ("pyproject.toml", "requirements.txt", "setup.py", "pytest.ini")) \
                 or any(f.startswith("test_") and f.endswith(".py") for f in os.listdir(repo)):
-            if os.path.exists(os.path.join(repo, "requirements.txt")):
-                sh("python3 -m pip install -q --user -r requirements.txt", 300)
+            # Its declared dependencies: requirements files, then the project itself with its test extras if any.
+            for req in sorted(f for f in os.listdir(repo) if re.fullmatch(r"(test-)?requirements([-_.][\w-]+)?\.txt", f)):
+                sh(f"python3 -m pip install -q --user -r {req}", 300, setup=True)
+            if any(os.path.exists(os.path.join(repo, f)) for f in ("pyproject.toml", "setup.py")):
+                sh("python3 -m pip install -q --user -e '.[test]' || python3 -m pip install -q --user -e '.[tests]' || "
+                   "python3 -m pip install -q --user -e '.[dev]' || python3 -m pip install -q --user -e .", 600, setup=True)
             sh("python3 -m pip install -q --user pytest", 300)
             code, out = sh("python3 -m pytest -q -p no:cacheprovider 2>&1 | tail -15", 600)
             passed = bool(re.search(r"\d+ passed", out)) and not re.search(r"\d+ (failed|error)", out)
+            if setup_errors and not passed:
+                # Not the PR's fault as far as we know: its dependencies did not install here (often a build step that
+                # needs a host outside the sandbox's allowlist). Say so instead of reporting failing tests.
+                return False, False, f"test setup failed, so the results say nothing about the PR: {setup_errors[-1]}"
             return True, passed, out.strip()
         if os.path.exists(os.path.join(repo, "package.json")):
-            sh("npm ci --ignore-scripts --no-audit --no-fund || npm install --ignore-scripts --no-audit --no-fund", 600)
+            sh("npm ci --ignore-scripts --no-audit --no-fund || npm install --ignore-scripts --no-audit --no-fund", 600, setup=True)
             code, out = sh("npm test 2>&1 | tail -15", 600)
             return True, code == 0, out.strip()
     except subprocess.TimeoutExpired:
@@ -120,15 +136,21 @@ def main():
         ran, passed, test_out = run_tests(repo)
     step("tests", ran=ran, passed=passed, output=test_out[-1200:])
 
-    # 3. Review.
-    prompt = (f"Pull request #{meta.get('number', '?')} by {meta.get('author', '?')}\nTitle: {title}\n\nDescription:\n{body}\n\n"
-              f"Tests ({'passed' if passed else 'failed' if ran else 'not run'}):\n{test_out[-1500:]}\n\nDiff:\n{shown_diff[:24000]}")
-    for budget in (6000, 12000, 12000):
+    # 3. Review. A large diff can use up a reasoning model's budget before it answers, so each retry gives it more
+    # room and less diff to read.
+    head = (f"Pull request #{meta.get('number', '?')} by {meta.get('author', '?')}\nTitle: {title}\n\nDescription:\n{body}\n\n"
+            f"Tests ({'passed' if passed else 'failed' if ran else 'not run'}):\n{test_out[-1500:]}\n\nDiff")
+    # The model's own reasoning gives the deepest reviews; when it would reason past its budget, a review with reasoning
+    # off is far better than none.
+    for budget, limit, effort in ((8000, 24000, None), (8000, 24000, "off"), (8000, 12000, "off")):
+        clipped = shown_diff[:limit]
+        prompt = head + (f" (first {limit} characters of {len(shown_diff)}; review what is shown):\n" if len(shown_diff) > limit
+                         else ":\n") + clipped
         try:
-            raw = oc.chat(prompt, system=SYSTEM, max_tokens=budget)
+            raw = oc.chat(prompt, system=SYSTEM, max_tokens=budget, reasoning_effort=effort)
         except (oc.OneClawError, TimeoutError) as e:
             # An empty reply means a reasoning model spent its budget thinking; a 502 or a timeout is a long generation
-            # the upstream gave up on. Either way, try again (with more room in the first case).
+            # the upstream gave up on. Either way, try again with more room and less to read.
             if "no text" in str(e) or getattr(e, "status", None) in (502, 503, 504) or isinstance(e, TimeoutError):
                 step("retry", reason=str(e)[:120])
                 continue
@@ -141,7 +163,7 @@ def main():
         if review and review.get("verdict") in ("approve", "comment", "request_changes"):
             print("REVIEW " + json.dumps(review), flush=True)
             return
-        prompt += "\n\nYour last reply was not the JSON asked for. Reply with that JSON only."
+        step("retry", reason="the reply was not the review JSON")
     print("REVIEW " + json.dumps({"verdict": "comment", "summary": "The reviewer could not produce a structured review.",
                                   "findings": [], "tests": test_out[-200:]}), flush=True)
 

@@ -3,17 +3,21 @@
     python python/examples/06_pr_review.py                          # the demo PR in projects/pr-demo (offline)
     python python/examples/06_pr_review.py owner/repo#123           # a public GitHub pull request
     python python/examples/06_pr_review.py <PR URL> --post          # ... and post the review as a PR comment
-    add --no-tests to skip running the PR's tests
+    --no-tests skips installing and running the PR's tests
+
+Tests: the reviewer installs the PR's requirements files and the project itself (with its test extras), then runs
+pytest or npm test. If that setup fails, for example because a build step needs a site outside the sandbox's
+allowlist, the review says the tests could not be run rather than that they failed.
 
 Running a stranger's PR next to your CI secrets is how secrets leak. Here the PR is checked out and tested inside an
 E2B sandbox that holds no key, and 1Claw screens its description, any CLAUDE.md-style files and the diff before the
 model reads them. Your GITHUB_TOKEN (needed only for --post, or for API rate limits) stays on this machine.
 The reviewer itself is agents/pr_reviewer.py; agents/github-action.yml runs this on every pull request.
 """
+import argparse
 import json
 import os
 import re
-import sys
 import urllib.request
 from pathlib import Path
 
@@ -29,7 +33,12 @@ ROOT = Path(__file__).resolve().parents[2]
 REGISTRIES = ["pypi.org", "files.pythonhosted.org", "registry.npmjs.org"]   # for the PR's dependencies, no tokens
 GITHUB = ["github.com", "codeload.github.com", "objects.githubusercontent.com"]
 con = Console()
-args = [a for a in sys.argv[1:] if not a.startswith("--")]
+ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+ap.add_argument("pr", nargs="?", help="owner/repo#123 or a PR URL (default: the offline demo PR)")
+ap.add_argument("--post", action="store_true", help="post the review as a PR comment (needs GITHUB_TOKEN)")
+ap.add_argument("--no-tests", action="store_true", help="do not install and run the PR's tests")
+opts = ap.parse_args()
+args = [opts.pr] if opts.pr else []
 review = None
 
 
@@ -130,7 +139,7 @@ with oc.sandbox(timeout=900, allow_out=REGISTRIES + ([] if demo else GITHUB)) as
         sbx.files.write("/home/user/pr.diff", diff)
     sbx.files.write("/home/user/pr.json", json.dumps(meta))
     sbx.files.write("/home/user/pr_reviewer.py", (ROOT / "agents/pr_reviewer.py").read_text())
-    flags = " --no-tests" if "--no-tests" in sys.argv else ""
+    flags = " --no-tests" if opts.no_tests else ""
     sbx.commands.run(f"python3 /home/user/pr_reviewer.py /home/user/repo /home/user/pr.json /home/user/pr.diff{flags}",
                      timeout=880, on_stdout=Lines(show))
 
@@ -150,7 +159,7 @@ if review.get("findings"):
     con.print(t)
 con.print(f"  [dim]tests:[/] {review.get('tests', '')}")
 
-if "--post" in sys.argv and not demo:
+if opts.post and not demo:
     if not os.environ.get("GITHUB_TOKEN"):
         raise SystemExit("--post needs GITHUB_TOKEN (on this machine; it never enters the sandbox).")
     req = urllib.request.Request(f"https://api.github.com/repos/{owner}/{repo}/issues/{number}/comments", method="POST",

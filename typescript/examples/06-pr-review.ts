@@ -15,6 +15,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { banner, colour } from "../src/brand.js";
 import { OneClaw } from "../src/index.js";
+import { helpIfAsked } from "./usage.js";
+
+helpIfAsked(import.meta.url);
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const REGISTRIES = ["pypi.org", "files.pythonhosted.org", "registry.npmjs.org"]; // for the PR's dependencies, no tokens

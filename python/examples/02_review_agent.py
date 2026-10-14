@@ -4,6 +4,11 @@ reads it, so a README that tries to hijack the agent never reaches it.
     python python/examples/02_review_agent.py                  # reviews projects/invoices
     python python/examples/02_review_agent.py projects/fastcache
 """
+import sys as _sys
+
+if {"-h", "--help"} & set(_sys.argv[1:]):
+    raise SystemExit(__doc__)
+
 import json
 import sys
 from pathlib import Path

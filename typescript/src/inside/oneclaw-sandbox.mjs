@@ -47,12 +47,15 @@ export async function request(method, url, body, headers = {}, timeoutMs = 120_0
 /**
  * One model call through 1Claw Shroud. Returns the reply text.
  * maxTokens includes any reasoning the model does before answering; an empty reply throws instead of returning "".
+ * `reasoning` ("low" | "medium" | "high" | "off") sets how long a reasoning model thinks; Shroud passes it to the
+ * provider. "off" is the reliable way to get an answer from a model that otherwise reasons until it runs out of tokens.
  */
-export async function chat(prompt, { messages = [], system, model, maxTokens = 2000, provider, timeoutMs = 300_000 } = {}) {
+export async function chat(prompt, { messages = [], system, model, maxTokens = 2000, provider, timeoutMs = 300_000, reasoning } = {}) {
   const msgs = [...messages];
   if (system) msgs.unshift({ role: "system", content: system });
   if (prompt !== undefined && prompt !== null) msgs.push({ role: "user", content: prompt });
-  const out = await request("POST", `${SHROUD}/v1/chat/completions`, { model: model ?? MODEL, max_tokens: maxTokens, messages: msgs },
+  const body = { model: model ?? MODEL, max_tokens: maxTokens, messages: msgs, ...(reasoning ? { reasoning: reasoning === "off" ? { enabled: false } : { effort: reasoning } } : {}) };
+  const out = await request("POST", `${SHROUD}/v1/chat/completions`, body,
     { "X-Shroud-Provider": provider ?? PROVIDER }, timeoutMs);
   const choice = out.choices[0];
   const text = choice.message?.content ?? "";

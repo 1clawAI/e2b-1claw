@@ -147,7 +147,9 @@ await oc.remember("review", { verdict: "SAFE" }); await oc.recall("review");
 ```
 
 Commands run in `/home/user`, so relative paths are relative to it. `chat` throws if the model returns no text: the
-default model reasons before it answers, and the token budget (default 2000) covers both, so keep it generous.
+default model reasons before it answers, and the token budget (default 2000) covers both, so keep it generous. For
+long or subtle prompts, set how hard it thinks: `reasoning_effort="low"` in Python, `reasoning: "low"` in JavaScript
+(`"medium"`, `"high"`, or `"off"`, which always produces an answer).
 
 Set `ONECLAW_MODEL` (default `deepseek/deepseek-v4.1-flash`) and `ONECLAW_PROVIDER` (written by setup) in the
 host's environment or `.env`; they are passed into every sandbox.
@@ -190,6 +192,13 @@ python python/examples/06_pr_review.py                                     # an 
 python python/examples/06_pr_review.py owner/repo#123 --post               # a public PR, review posted as a comment
 ```
 
+The reviewer installs the PR's requirements files and the project itself (with its `test`, `tests` or `dev` extras),
+then runs pytest or `npm test`; `--no-tests` skips that. If the setup fails, for instance because a build step needs a
+site outside the sandbox's allowlist, the review says the tests could not be run rather than that they failed. It
+reviews public pull requests (the sandbox clones them without credentials); a `GITHUB_TOKEN` in the environment
+raises GitHub's API rate limit and is needed for `--post`, and it never enters the sandbox. Every example takes
+`--help`. The data analyst saves its chart as `out/chart.png` under the directory you run it from.
+
 ## What a hijacked sandbox can still do
 
 From the red-team examples, run against the live services (both languages give the same result):
@@ -227,9 +236,25 @@ The sandbox carries its identity as `sbx.oneclaw` (agent ID, name, the current t
 for checks from your host; never pass it into the sandbox), and its startup timings as `oneclaw_timings` /
 `oneclawTimings`.
 
-If your host process dies before cleaning up, `e2b-oneclaw-gc` deletes child agents whose sandbox is no longer
-running (`--dry-run` first). It leaves children younger than two minutes alone (`--min-age`), so a sandbox that is
-still starting is safe. Run it on a schedule if you start many sandboxes.
+If your host process is killed before it cleans up, the sandbox runs on until its `timeout` (E2B then stops it),
+and its 1Claw agent stays behind. `e2b-oneclaw-gc` deletes child agents whose sandbox is no longer running
+(`--dry-run` first). It leaves children younger than two minutes alone (`--min-age`), so a sandbox that is still
+starting is safe. Run it on a schedule if you start many sandboxes, and keep `timeout` close to what a sandbox needs.
+
+### Settings and the .env file
+
+| key | written by | |
+|---|---|---|
+| `E2B_API_KEY` | you | from the E2B dashboard |
+| `ONECLAW_API_KEY` | you | a 1Claw user API key (`1ck_…`); leave it out to use a `1claw login` session |
+| `ONECLAW_PARENT_AGENT_ID`, `ONECLAW_VAULT_ID` | setup | the parent agent and vault every sandbox's identity comes from |
+| `ONECLAW_PROVIDER`, `ONECLAW_MODEL` | setup | the model provider and model; passed into every sandbox |
+| `ONECLAW_BILLING` | setup | `token` under `--token-billing` |
+
+Environment variables win over the file. The file is the one `ONECLAW_ENV_FILE` names (or `OneClaw.from_env(env_file=…)`
+/ `OneClaw.fromEnv(envFile)`), otherwise the nearest `.env` found by walking up from the directory you run in. So a
+project of your own inside the repository picks up the root `.env`, and one elsewhere can point at it or export the
+variables.
 
 ### Spending guardrails
 
@@ -278,9 +303,15 @@ so this starter does not rely on it.
 ## Development
 
 ```bash
-pip install -e 'python[dev]' && pytest -q python/tests && ruff check python     # Python, offline
-cd typescript && npm install && npm test && npm run typecheck                    # TypeScript, offline
-e2b-oneclaw-verify                                                              # live (either package)
+# Python, from the repository root
+pip install -e 'python[dev]' && pytest -q python/tests && ruff check python agents   # offline
+e2b-oneclaw-verify                                                                   # live
+
+# TypeScript, from typescript/
+npm install && npm test && npm run typecheck                                         # offline
+npx e2b-oneclaw-verify                                                               # live
 ```
+
+CI runs the offline checks on every push and pull request (Python 3.10-3.14, Node 20 and 22).
 
 MIT licensed.

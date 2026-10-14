@@ -72,8 +72,9 @@ export class OneClaw {
     private readonly e2b: E2BDeps = realE2B,
   ) {}
 
-  static fromEnv(): OneClaw {
-    return new OneClaw(settingsFromEnv());
+  /** Settings from the environment and the nearest .env (or `envFile`). */
+  static fromEnv(envFile?: string): OneClaw {
+    return new OneClaw(settingsFromEnv({ envFile }));
   }
 
   /** Run `fn` with a fresh sandbox, then always stop it and revoke its identity, even if `fn` throws. */

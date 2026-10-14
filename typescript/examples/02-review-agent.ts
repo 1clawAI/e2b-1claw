@@ -9,6 +9,9 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { OneClaw, type OneClawSandbox } from "../src/index.js";
+import { helpIfAsked } from "./usage.js";
+
+helpIfAsked(import.meta.url);
 
 const here = dirname(fileURLToPath(import.meta.url));
 const project = process.argv[2] ?? join(here, "../../projects/invoices");

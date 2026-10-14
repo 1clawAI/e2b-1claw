@@ -36,8 +36,9 @@ class OneClaw:
         self._live: dict[str, tuple] = {}
 
     @classmethod
-    def from_env(cls) -> OneClaw:
-        return cls(Settings.from_env())
+    def from_env(cls, env_file: str | os.PathLike | None = None) -> OneClaw:
+        """Settings from the environment and the nearest .env (or `env_file`)."""
+        return cls(Settings.from_env(env_file=env_file))
 
     @contextmanager
     def sandbox(self, *, template: str | None = None, timeout: int = 300, token_ttl_seconds: int = 300,

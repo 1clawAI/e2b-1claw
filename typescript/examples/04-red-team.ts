@@ -8,6 +8,9 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { OneClaw } from "../src/index.js";
+import { helpIfAsked } from "./usage.js";
+
+helpIfAsked(import.meta.url);
 
 const here = dirname(fileURLToPath(import.meta.url));
 const DECOY = "sk_live_DECOY_not_a_real_key"; // sits in the vault so "read a production secret" has a real target

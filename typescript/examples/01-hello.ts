@@ -4,6 +4,9 @@
  *     npx tsx examples/01-hello.ts
  */
 import { OneClaw } from "../src/index.js";
+import { helpIfAsked } from "./usage.js";
+
+helpIfAsked(import.meta.url);
 
 const oc = OneClaw.fromEnv();
 

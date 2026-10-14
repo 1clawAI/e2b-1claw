@@ -5,17 +5,21 @@
  *     npx tsx examples/05-data-analyst.ts my.csv "What drives churn? Chart it."
  *
  * Model-written code runs where there are no keys, and every free-text value in the data is screened by 1Claw first:
- * the sample has a customer note that tries to hijack the analyst, and it never reaches the model. The chart lands in
- * ./out/chart.png. The agent itself is ../agents/data_analyst.py (pandas lives in Python).
+ * the sample has a customer note that tries to hijack the analyst, and it never reaches the model. The chart is saved
+ * as out/chart.png under the directory you run it from (overwritten each run). The agent itself is ../agents/data_analyst.py (pandas lives in Python).
  */
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { banner, colour } from "../src/brand.js";
 import { OneClaw } from "../src/index.js";
+import { helpIfAsked } from "./usage.js";
+
+helpIfAsked(import.meta.url);
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const csv = process.argv[2] ?? join(root, "datasets/orders.csv");
+if (!existsSync(csv)) throw new Error(`No such file: ${csv}`); // before any sandbox starts
 const question = process.argv[3] ?? "Which region grew fastest from the first quarter to the last, and which product drove that growth? "
   + "Chart quarterly revenue by region.";
 const c = colour();

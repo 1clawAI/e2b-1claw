@@ -17,7 +17,7 @@ export interface ChatMessage { role: "system" | "user" | "assistant"; content: s
 
 export declare function request<T = any>(method: string, url: string, body?: unknown, headers?: Record<string, string>, timeoutMs?: number): Promise<T>;
 /** One model call through 1Claw Shroud. Throws on an empty reply. */
-export declare function chat(prompt?: string | null, opts?: { messages?: ChatMessage[]; system?: string; model?: string; maxTokens?: number; provider?: string; timeoutMs?: number }): Promise<string>;
+export declare function chat(prompt?: string | null, opts?: { messages?: ChatMessage[]; system?: string; model?: string; maxTokens?: number; provider?: string; timeoutMs?: number; reasoning?: "low" | "medium" | "high" | "off" }): Promise<string>;
 /** 1Claw's verdict on untrusted text. */
 export declare function inspect(text: string, context?: string): Promise<Verdict>;
 /** The threats in a verdict that try to instruct the agent. */

@@ -4,11 +4,11 @@
     python python/examples/05_data_analyst.py my.csv "What drives churn? Chart it."
 
 Model-written code runs where there are no keys, and every free-text value in the data is screened by 1Claw first:
-the sample has a customer note that tries to hijack the analyst, and it never reaches the model. The chart lands in
-./out/chart.png. The agent itself is agents/data_analyst.py.
+the sample has a customer note that tries to hijack the analyst, and it never reaches the model. The chart is saved
+as out/chart.png under the directory you run it from (overwritten each run). The agent itself is agents/data_analyst.py.
 """
+import argparse
 import json
-import sys
 from pathlib import Path
 
 from rich.console import Console
@@ -20,10 +20,14 @@ from e2b_oneclaw import OneClaw
 from e2b_oneclaw.brand import print_banner
 
 ROOT = Path(__file__).resolve().parents[2]
-csv = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "datasets/orders.csv"
-question = sys.argv[2] if len(sys.argv) > 2 else (
-    "Which region grew fastest from the first quarter to the last, and which product drove that growth? "
-    "Chart quarterly revenue by region.")
+ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+ap.add_argument("csv", nargs="?", type=Path, default=ROOT / "datasets/orders.csv", help="the data (default: datasets/orders.csv)")
+ap.add_argument("question", nargs="?", default="Which region grew fastest from the first quarter to the last, and which "
+                "product drove that growth? Chart quarterly revenue by region.")
+args = ap.parse_args()
+csv, question = args.csv, args.question
+if not csv.is_file():
+    raise SystemExit(f"No such file: {csv}")
 con = Console()
 chart = None
 
