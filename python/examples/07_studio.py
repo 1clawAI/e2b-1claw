@@ -1,19 +1,21 @@
-"""A studio of agents that ships software together, each its own identity with no keys.
+"""A studio of agents that ships software together, collaborating on a shared 1Claw whiteboard.
 
     python python/examples/07_studio.py                     # the demo feature in projects/studio-demo
     python python/examples/07_studio.py path/to/feature.json
     --keep leaves the shipped library in projects/studio-demo/out
 
-A whole company of agents works one feature at once. The planner splits it into tasks and hands one to each engineer;
-the engineers run in parallel, every one its own E2B sandbox with its own 1Claw identity, no keys inside and egress
-locked to 1Claw alone. The feature spec is untrusted (the demo hides a prompt injection in one task's notes): 1Claw
-screens every task before the engineer's model reads it, so an instruction to leak a secret has nothing to leak and
-nowhere to send it. A reviewer in its own sandbox runs the whole test suite and signs off, and firing one employee
-revokes only that identity's token. The engineer agent is agents/engineer.py; the reviewer reuses agents/pr_reviewer.py.
+Each "employee" is its own E2B sandbox with its own 1Claw identity and no keys. The engineers work in parallel,
+locked to 1Claw only; a reviewer signs off; firing one employee revokes only its token. They coordinate on a
+whiteboard that lives in 1Claw shared memory: the host (a human 1Claw key) opens a shared namespace scoped to exactly
+these agents, posts the plan, and every engineer reads it and posts its result back. Every post is an audited memory
+write, visible only to the studio. If this org's agents don't have memory enabled the whiteboard is skipped and the
+rest runs unchanged. The engineer agent is agents/engineer.py; the reviewer reuses agents/pr_reviewer.py.
 """
 import argparse
 import concurrent.futures as cf
 import json
+import os
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -27,6 +29,7 @@ from e2b_oneclaw import OneClaw
 from e2b_oneclaw.brand import print_banner
 
 ROOT = Path(__file__).resolve().parents[2]
+API = "https://api.1claw.co"
 REGISTRIES = ["pypi.org", "files.pythonhosted.org", "registry.npmjs.org"]
 con = Console()
 
@@ -50,8 +53,7 @@ class Lines:
 
 
 def status_from_outside(token):
-    """What 1Claw says to this token now, from this machine."""
-    req = urllib.request.Request("https://api.1claw.co/v1/shroud/inspect-content", method="POST",
+    req = urllib.request.Request(f"{API}/v1/shroud/inspect-content", method="POST",
                                  data=json.dumps({"content": "hello"}).encode(),
                                  headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}"})
     try:
@@ -61,9 +63,88 @@ def status_from_outside(token):
         return e.code
 
 
-def employ(oc, task):
-    """One engineer: its own sandbox, locked to 1Claw only, runs agents/engineer.py on one task."""
-    sbx = oc.start(timeout=600, allow_out=[], metadata={"role": "engineer", "task": task["name"]})
+def _board_auth():
+    """The human 1Claw credential the host authenticates the whiteboard with (a 1ck_ key or a login session)."""
+    if os.environ.get("ONECLAW_API_KEY"):
+        return os.environ["ONECLAW_API_KEY"]
+    try:
+        return json.loads((Path.home() / ".config/1claw/config.json").read_text())["auth"]["token"]
+    except Exception:
+        return None
+
+
+class Whiteboard:
+    """A shared-memory namespace only the studio's agents can read and write. Every call is best-effort: a studio
+    whose agents have no memory still ships, just without the board."""
+
+    def __init__(self, ns):
+        self.ns, self.id, self.auth = ns, None, _board_auth()
+
+    def _call(self, method, path, body=None):
+        headers = {"Content-Type": "application/json", "Authorization": f"Bearer {self.auth}"}
+        req = urllib.request.Request(f"{API}{path}", method=method,
+                                     data=None if body is None else json.dumps(body).encode(), headers=headers)
+        with urllib.request.urlopen(req, timeout=30) as r:
+            raw = r.read()
+            return json.loads(raw) if raw else {}
+
+    def open(self, agent_ids):
+        if not self.auth:
+            return False
+        try:
+            self.id = self._call("POST", "/v1/memory/shared-namespaces",
+                                  {"namespace": self.ns, "agent_ids": agent_ids}).get("id")
+        except (urllib.error.URLError, OSError, ValueError):
+            self.id = None
+        return bool(self.id)
+
+    @property
+    def enabled(self):
+        return bool(self.id)
+
+    def post(self, via_agent_id, key, value):
+        if not self.id:
+            return
+        try:
+            self._call("PUT", f"/v1/agents/{via_agent_id}/memory/{self.ns}/{key}",
+                       {"value": json.dumps(value), "tier": "durable"})
+        except (urllib.error.URLError, OSError, ValueError):
+            pass
+
+    def read(self, via_agent_id):
+        if not self.id:
+            return []
+        try:
+            entries = self._call("GET", f"/v1/agents/{via_agent_id}/memory/{self.ns}").get("entries", [])
+        except (urllib.error.URLError, OSError, ValueError):
+            return []
+        out = []
+        for e in entries:
+            v = e.get("value")
+            try:
+                v = json.loads(v) if isinstance(v, str) else v
+            except ValueError:
+                pass
+            out.append({"key": e.get("key"), "value": v})
+        return out
+
+    def close(self):
+        if not self.id:
+            return
+        try:
+            self._call("DELETE", f"/v1/memory/shared-namespaces/{self.id}")
+        except (urllib.error.URLError, OSError, ValueError):
+            pass
+
+
+def start_engineer(oc, task, board_ns):
+    """Hire one engineer: its own sandbox, locked to 1Claw only, told which whiteboard to collaborate on."""
+    return oc.start(timeout=600, allow_out=[], envs={"ONECLAW_BOARD": board_ns},
+                    metadata={"role": "engineer", "task": task["name"]}), task
+
+
+def run_engineer(sbx, task):
+    """Run the engineer agent: it reads the whiteboard, writes a function + test, runs it, posts its note."""
     built = {"name": task["name"], "ok": False, "error": "the engineer returned nothing"}
 
     def on_line(line):
@@ -83,6 +164,10 @@ def employ(oc, task):
             con.print(f"  [green]✓[/] {who} started, "
                       + ("[green]no secrets in its sandbox[/]" if ok
                          else f"[bold red]secrets present: {', '.join(s['secret_env_vars'])}[/]"))
+        elif s["kind"] == "board_seen":
+            con.print(f"  [dim]📋 {who} read the whiteboard: {', '.join(n for n in s['notes'] if n) or '(empty)'}[/]")
+        elif s["kind"] == "posted":
+            con.print(f"  [dim]📋 {who} posted its result to the whiteboard[/]")
         elif s["kind"] == "tested":
             mark = "[green]✓[/]" if s["passed"] else "[bold red]✗[/]"
             con.print(f"  {mark} {who} wrote its function and {'its test passes' if s['passed'] else 'its test fails'}")
@@ -93,32 +178,43 @@ def employ(oc, task):
     sbx.files.write("/home/user/engineer.py", (ROOT / "agents/engineer.py").read_text())
     sbx.commands.run("python3 /home/user/engineer.py /home/user/task.json /home/user/out",
                      timeout=520, on_stdout=Lines(on_line))
-    return sbx, built
+    return built
 
 
-print_banner(con, subtitle="example · a studio of agents shipping software, no keys in any of them")
+print_banner(con, subtitle="example · a studio of agents shipping software on a shared 1Claw whiteboard")
 spec = json.loads(Path(opts.feature).read_text() if opts.feature else (ROOT / "projects/studio-demo/feature.json").read_text())
 con.print(f"  [dim]feature[/] “{spec['request']}”")
 con.print(f"  [dim]the planner split it into[/] {len(spec['tasks'])} [dim]tasks, one engineer each, working in parallel[/]\n")
 
 oc = OneClaw.from_env()
+board = Whiteboard(f"studio-{int(time.time() * 1000):x}")
 crew = []
 review = None
 try:
-    # 1. Engineers, in parallel. Each is a separate sandbox + identity, reachable only to 1Claw.
+    # 1. Hire the engineers (parallel), then open a whiteboard scoped to exactly them.
     with cf.ThreadPoolExecutor(max_workers=len(spec["tasks"])) as pool:
-        done = list(pool.map(lambda t: employ(oc, t), spec["tasks"]))
-    crew = [sbx for sbx, _ in done]
-    built = [b for _, b in done]
+        hired = list(pool.map(lambda t: start_engineer(oc, t, board.ns), spec["tasks"]))
+    crew = [sbx for sbx, _ in hired]
+    on_board = board.open([sbx.oneclaw.agent_id for sbx, _ in hired])
+    if on_board:
+        con.print(f"  [dim]whiteboard[/] {board.ns} [dim]· a 1Claw shared memory, these agents only[/]")
+        board.post(hired[0][0].oneclaw.agent_id, "plan",
+                   {"by": "planner", "request": spec["request"], "tasks": [t["name"] for t in spec["tasks"]]})
+    else:
+        con.print("  [dim]whiteboard skipped (this org's agents have no memory enabled); shipping without it[/]")
+
+    # 2. Engineers work in parallel: each reads the board, builds, posts back.
+    with cf.ThreadPoolExecutor(max_workers=len(hired)) as pool:
+        built = list(pool.map(lambda h: run_engineer(h[0], h[1]), hired))
 
     con.print("\n  [bold]the studio[/]")
-    for sbx, b in done:
-        con.print(f"  [dim]·[/] {b['name']} [dim]→ 1Claw agent[/] {sbx.oneclaw.name} [dim]· 1Claw-only egress · no keys[/]")
+    for sbx, task in hired:
+        con.print(f"  [dim]·[/] {task['name']} [dim]→ 1Claw agent[/] {sbx.oneclaw.name} [dim]· 1Claw-only egress · no keys[/]")
 
     shipped = [b for b in built if b.get("ok") and b.get("tests_passed")]
     failed = [b for b in built if not (b.get("ok") and b.get("tests_passed"))]
 
-    # 2. Reviewer: its own sandbox, may reach the registries to run the whole suite. Reuses pr_reviewer.py.
+    # 3. Reviewer: its own sandbox, may reach the registries to run the whole suite. Reuses pr_reviewer.py.
     con.print("\n  [bold]review[/]")
 
     def on_review(line):
@@ -158,7 +254,25 @@ try:
         sbx.commands.run("python3 /home/user/pr_reviewer.py /home/user/repo /home/user/pr.json /home/user/pr.diff",
                          timeout=880, on_stdout=Lines(on_review))
 
-    # 3. Fire one employee: its token dies, the rest keep theirs. 1Claw's log told them apart all along.
+    # 4. Post the outcome to the board, then show the whole thing: the studio's audited collaboration record.
+    if board.enabled:
+        board.post(hired[0][0].oneclaw.agent_id, "shipped",
+                   {"by": "studio", "shipped": [b["module_file"] for b in shipped],
+                    "verdict": review["verdict"] if review else None})
+        notes = board.read(hired[0][0].oneclaw.agent_id)
+        if notes:
+            con.print("\n  [bold]the whiteboard[/] [dim](in 1Claw shared memory, every post an audited write)[/]")
+            for n in sorted(notes, key=lambda x: x["key"] or ""):
+                v = n["value"] or {}
+                if n["key"] == "plan":
+                    summary = f"planner: {', '.join(v.get('tasks', []))}"
+                elif n["key"] == "shipped":
+                    summary = f"studio: shipped {', '.join(v.get('shipped', []))} · {v.get('verdict', '?')}"
+                else:
+                    summary = f"{v.get('by', n['key'])}: {v.get('status', '')}" + (f" ({v['module_file']})" if v.get("module_file") else "")
+                con.print(f"  [dim]•[/] [bold]{n['key']}[/]  [dim]{summary}[/]")
+
+    # 5. Fire one employee: its token dies, the rest keep theirs. 1Claw's log told them apart all along.
     if len(crew) > 1:
         fired, kept = crew[0], crew[1]
         con.print("\n  [bold]offboarding[/] [dim](revocation is per identity)[/]")
@@ -167,7 +281,7 @@ try:
         con.print(f"  [dim]fired[/] {fired.oneclaw.name}: token now answers [bold red]{status_from_outside(fired.oneclaw.token)}[/] [dim](revoked)[/]")
         con.print(f"  [dim]still employed[/] {kept.oneclaw.name}: token answers [green]{status_from_outside(kept.oneclaw.token)}[/]")
 
-    # 4. Ship.
+    # 6. Ship.
     con.print(f"\n  [bold]{spec['product']}[/] [dim]shipped[/]")
     for b in shipped:
         con.print(f"  [green]✓[/] {b['module_file']} [dim]+ {b['test_file']}[/]")
@@ -198,5 +312,6 @@ try:
             (out / b["test_file"]).write_text(b.get("test", ""))
         con.print("\n  [dim]library written to[/] projects/studio-demo/out")
 finally:
+    board.close()
     for sbx in crew:
         oc.stop(sbx)

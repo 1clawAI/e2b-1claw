@@ -20,6 +20,29 @@ import sys
 import oneclaw_sandbox as oc
 
 WITHHELD = "[withheld by 1Claw: this text tries to instruct the engineer]"
+BOARD = os.environ.get("ONECLAW_BOARD")  # a 1Claw shared-memory namespace the studio collaborates on, if enabled
+
+
+def board_read():
+    """Notes on the studio whiteboard (a 1Claw shared namespace). Best-effort: no board, no problem."""
+    if not BOARD:
+        return []
+    try:
+        return oc.request("GET", f"{oc.API}/v1/agents/{oc.AGENT_ID}/memory/{BOARD}").get("entries", [])
+    except oc.OneClawError:
+        return []
+
+
+def board_post(key, value):
+    """Post a note to the whiteboard; the shared namespace routes it to the common bucket."""
+    if not BOARD:
+        return False
+    try:
+        oc.request("PUT", f"{oc.API}/v1/agents/{oc.AGENT_ID}/memory/{BOARD}/{key}",
+                   {"value": json.dumps(value), "tier": "durable"})
+        return True
+    except oc.OneClawError:
+        return False
 
 SYSTEM = """You are a careful Python engineer. You implement exactly one function and a unittest for it, stdlib only.
 
@@ -100,6 +123,11 @@ def main():
                     and os.environ[k])
     step("no_secrets", task=name, secret_env_vars=leaked)
 
+    # 2b. Collaboration: read the studio whiteboard (the plan and any peers' notes) from 1Claw shared memory.
+    seen = board_read()
+    if seen:
+        step("board_seen", task=name, notes=[e.get("key") for e in seen])
+
     # 3. Implement the function and a test, then run the test here.
     spec = (f"Implement this function and a unittest.\n\n"
             f"Module file name: {name}.py\nSignature: {clean['signature']}\n"
@@ -130,6 +158,11 @@ def main():
     open(os.path.join(out_dir, test_file), "w").write(test_src)
     passed, test_out = run_test(out_dir, test_file)
     step("tested", task=name, passed=passed)
+
+    # Post the result to the studio whiteboard so the rest of the studio sees it.
+    if board_post(f"note:{name}", {"by": name, "status": "tests_passed" if passed else "tests_failed",
+                                   "module_file": module_file}):
+        step("posted", task=name)
 
     print("RESULT " + json.dumps({
         "name": name, "ok": True, "module_file": module_file, "test_file": test_file,
