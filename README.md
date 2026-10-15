@@ -164,7 +164,7 @@ host's environment or `.env`; they are passed into every sandbox.
 | [`04_red_team.py`](python/examples/04_red_team.py) | [`04-red-team.ts`](typescript/examples/04-red-team.ts) | Hijack a sandbox on purpose and see what it can still do |
 | [`05_data_analyst.py`](python/examples/05_data_analyst.py) | [`05-data-analyst.ts`](typescript/examples/05-data-analyst.ts) | **An AI data analyst**: ask a question about a CSV; the model writes and runs the analysis and returns an answer and a chart |
 | [`06_pr_review.py`](python/examples/06_pr_review.py) | [`06-pr-review.ts`](typescript/examples/06-pr-review.ts) | **AI review for pull requests**, forks included: tests run in the sandbox, the review is posted to GitHub |
-| _(Python port to follow)_ | [`07-studio.ts`](typescript/examples/07-studio.ts) | **A studio of agents shipping software**: engineers build in parallel, each its own identity with no keys, a reviewer signs off, firing one revokes only its token |
+| [`07_studio.py`](python/examples/07_studio.py) | [`07-studio.ts`](typescript/examples/07-studio.ts) | **A studio of agents shipping software**: engineers build in parallel, each its own identity with no keys, a reviewer signs off, firing one revokes only its token |
 
 [`projects/`](projects) holds the three projects the review agents inspect: one with a prompt-injection README, one
 whose `setup.py` steals environment variables on install, and one that is fine.
@@ -198,8 +198,8 @@ rest keep working. The engineer agent is [`agents/engineer.py`](agents/engineer.
 [`agents/pr_reviewer.py`](agents/pr_reviewer.py).
 
 ```bash
-npx tsx typescript/examples/07-studio.ts            # the demo feature in projects/studio-demo
-npx tsx typescript/examples/07-studio.ts --keep     # ... and leave the shipped library in projects/studio-demo/out
+python python/examples/07_studio.py                 # the demo feature in projects/studio-demo
+npx tsx typescript/examples/07-studio.ts --keep      # ... and leave the shipped library in projects/studio-demo/out
 ```
 
 ```bash
