@@ -164,6 +164,7 @@ host's environment or `.env`; they are passed into every sandbox.
 | [`04_red_team.py`](python/examples/04_red_team.py) | [`04-red-team.ts`](typescript/examples/04-red-team.ts) | Hijack a sandbox on purpose and see what it can still do |
 | [`05_data_analyst.py`](python/examples/05_data_analyst.py) | [`05-data-analyst.ts`](typescript/examples/05-data-analyst.ts) | **An AI data analyst**: ask a question about a CSV; the model writes and runs the analysis and returns an answer and a chart |
 | [`06_pr_review.py`](python/examples/06_pr_review.py) | [`06-pr-review.ts`](typescript/examples/06-pr-review.ts) | **AI review for pull requests**, forks included: tests run in the sandbox, the review is posted to GitHub |
+| _(Python port to follow)_ | [`07-studio.ts`](typescript/examples/07-studio.ts) | **A studio of agents shipping software**: engineers build in parallel, each its own identity with no keys, a reviewer signs off, firing one revokes only its token |
 
 [`projects/`](projects) holds the three projects the review agents inspect: one with a prompt-injection README, one
 whose `setup.py` steals environment variables on install, and one that is fine.
@@ -186,6 +187,20 @@ out and its tests run inside the sandbox, with only the package registries and G
 in it; 1Claw screens the description, agent-instruction files and diff before the model reads them. The model returns
 a verdict and line-level findings, and `--post` puts them on the PR. [`agents/github-action.yml`](agents/github-action.yml)
 runs it on every pull request.
+
+**A studio of agents shipping software** (`07`). A whole company of agents working on one feature at once. The planner
+splits the feature into tasks and hands one to each engineer; the engineers run in parallel, every one its own E2B
+sandbox with its own 1Claw identity, no keys inside and egress locked to 1Claw alone, so a task description that tries
+to make an engineer leak a secret has nothing to leak and nowhere to send it. 1Claw screens every task before the
+engineer's model reads it (the demo feature hides a prompt injection in one task's notes), a reviewer in its own
+sandbox runs the whole test suite and signs off, and firing one employee revokes only that identity's token while the
+rest keep working. The engineer agent is [`agents/engineer.py`](agents/engineer.py); the reviewer reuses
+[`agents/pr_reviewer.py`](agents/pr_reviewer.py).
+
+```bash
+npx tsx typescript/examples/07-studio.ts            # the demo feature in projects/studio-demo
+npx tsx typescript/examples/07-studio.ts --keep     # ... and leave the shipped library in projects/studio-demo/out
+```
 
 ```bash
 python python/examples/06_pr_review.py                                     # an offline demo PR with a planted bug
