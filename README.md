@@ -164,7 +164,7 @@ host's environment or `.env`; they are passed into every sandbox.
 | [`04_red_team.py`](python/examples/04_red_team.py) | [`04-red-team.ts`](typescript/examples/04-red-team.ts) | Hijack a sandbox on purpose and see what it can still do |
 | [`05_data_analyst.py`](python/examples/05_data_analyst.py) | [`05-data-analyst.ts`](typescript/examples/05-data-analyst.ts) | **An AI data analyst**: ask a question about a CSV; the model writes and runs the analysis and returns an answer and a chart |
 | [`06_pr_review.py`](python/examples/06_pr_review.py) | [`06-pr-review.ts`](typescript/examples/06-pr-review.ts) | **AI review for pull requests**, forks included: tests run in the sandbox, the review is posted to GitHub |
-| [`07_studio.py`](python/examples/07_studio.py) | [`07-studio.ts`](typescript/examples/07-studio.ts) | **A studio of agents shipping software**: engineers build in parallel, each its own identity with no keys, collaborating on a 1Claw-memory whiteboard; a reviewer signs off, firing one revokes only its token |
+| [`07_studio.py`](python/examples/07_studio.py) | [`07-studio.ts`](typescript/examples/07-studio.ts) | **A studio of agents building a program together**: an architect decomposes a feature, engineers build the modules in dependency order (each its own identity, no keys), an integrator wires them into a working program, a reviewer signs off and can send one back for a fix |
 
 [`projects/`](projects) holds the three projects the review agents inspect: one with a prompt-injection README, one
 whose `setup.py` steals environment variables on install, and one that is fine.
@@ -188,35 +188,40 @@ in it; 1Claw screens the description, agent-instruction files and diff before th
 a verdict and line-level findings, and `--post` puts them on the PR. [`agents/github-action.yml`](agents/github-action.yml)
 runs it on every pull request.
 
-**A studio of agents shipping software** (`07`). A whole company of agents working on one feature at once.
+**A studio of agents building a program together** (`07`). Not a crowd of independent workers — a team with roles
+and a dependency graph, building one real program.
 
-![The studio: a grid of sandboxed agents building a feature in parallel on a 1Claw whiteboard](docs/studio.gif)
+![The studio: an architect decomposes a feature, then sandboxed engineers build the modules in parallel on a shared 1Claw whiteboard, an integrator wires them together, and a reviewer signs off](docs/studio.gif)
 
-The planner
-splits the feature into tasks and hands one to each engineer; the engineers run in parallel, every one its own E2B
-sandbox with its own 1Claw identity, no keys inside and egress locked to 1Claw alone, so a task description that tries
-to make an engineer leak a secret has nothing to leak and nowhere to send it. 1Claw screens every task before the
-engineer's model reads it (the demo feature hides a prompt injection in one task's notes), a reviewer in its own
-sandbox runs the whole test suite and signs off, and firing one employee revokes only that identity's token while the
-rest keep working.
+An **architect** reads the feature and decomposes it into modules with a dependency graph (for the demo, a maze
+toolkit: a shared `Grid`, then a `generate`, a `solve` and a `render` that all build on it). The **engineers** build
+the modules in dependency order — the foundation first, then the dependents in parallel — each in its own E2B sandbox
+with its own 1Claw identity, no keys inside and egress locked to 1Claw alone, and each handed the **real source** of
+the modules it depends on so its code actually integrates. An **integrator** then wires the finished modules into one
+program, runs it, and renders an actual maze with its solution path. A **reviewer** runs the whole suite and can send
+one module back for a single fix. Firing an employee revokes only that identity's token while the rest keep working.
+1Claw screens every task before an engineer's model reads it (the demo hides a prompt injection in one module's
+notes — watch it get withheld), so a sandbox with no keys and nowhere to send them is handed nothing to leak.
 
-The studio **collaborates on a whiteboard that lives in 1Claw memory**. Each engineer gets a board — its own memory
-namespace that only it and the studio host (a human 1Claw key) can touch. The host posts each engineer its brief, the
-engineer reads the brief and posts its result back, and the host reads every board to assemble the record, so
-coordination happens through 1Claw's audited, access-controlled memory rather than a side channel: every entry is a
-memory write only the studio can see, and when an engineer is let go its board is deleted with it. If the org's agents
-don't have memory enabled, the whiteboard is skipped and the rest runs unchanged. The engineer agent is
-[`agents/engineer.py`](agents/engineer.py); the reviewer reuses [`agents/pr_reviewer.py`](agents/pr_reviewer.py).
+The team **coordinates on a whiteboard that lives in 1Claw memory**. Each agent gets a board — its own memory
+namespace only it and the studio host (a human 1Claw key) can touch. The host posts each agent its brief, the agent
+posts its result back, and the host reads every board to assemble the record: every entry an audited memory write only
+the studio can see, and when an employee is let go its board is deleted with it. If the org's agents don't have memory
+enabled, the whiteboard is skipped and the rest runs unchanged. The agents are [`agents/architect.py`](agents/architect.py),
+[`agents/engineer.py`](agents/engineer.py) and [`agents/integrator.py`](agents/integrator.py); the reviewer reuses
+[`agents/pr_reviewer.py`](agents/pr_reviewer.py).
 
-> The natural design is one shared namespace every engineer writes into. That path is currently blocked by a
+> The natural design is one shared namespace every agent writes into. That path is currently blocked by a
 > server-side bug — a shared write is stored under a nil agent id that violates the `agent_memory` foreign key and
-> returns 500 — so the studio keeps a per-engineer board the host aggregates. The fix is filed with 1Claw.
+> returns 500 — so the studio keeps a per-agent board the host aggregates. The fix is filed with 1Claw.
 
 ```bash
-python python/examples/07_studio.py                 # the demo feature in projects/studio-demo
-python python/examples/07_studio.py --watch          # the live grid above: one tile per sandbox, agents in parallel
-npx tsx typescript/examples/07-studio.ts --keep      # ... and leave the shipped library in projects/studio-demo/out
+python python/examples/07_studio.py                 # the maze demo in projects/maze-studio
+python python/examples/07_studio.py --watch          # the live grid above: one tile per sandbox, the team in parallel
+npx tsx typescript/examples/07-studio.ts             # the same studio in TypeScript (streamed, no grid)
 ```
+
+The shipped maze lands in `projects/maze-studio/out/maze.svg` — open it to see what the team built.
 
 ```bash
 python python/examples/06_pr_review.py                                     # an offline demo PR with a planted bug
