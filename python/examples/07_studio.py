@@ -2,6 +2,7 @@
 
     python python/examples/07_studio.py                     # the demo feature in projects/studio-demo
     python python/examples/07_studio.py path/to/feature.json
+    --watch shows a live grid: one tile per sandbox, the agents working in parallel
     --keep leaves the shipped library in projects/studio-demo/out
 
 Each "employee" is its own E2B sandbox with its own 1Claw identity and no keys. The engineers work in parallel,
@@ -15,13 +16,17 @@ agents/engineer.py; the reviewer reuses agents/pr_reviewer.py.
 import argparse
 import concurrent.futures as cf
 import json
+import math
 import os
 import time
 import urllib.error
 import urllib.request
+from contextlib import nullcontext
 from pathlib import Path
 
-from rich.console import Console
+from rich.columns import Columns
+from rich.console import Console, Group
+from rich.live import Live
 from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
@@ -36,6 +41,7 @@ con = Console()
 
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 ap.add_argument("feature", nargs="?", help="a feature.json (default: the demo feature)")
+ap.add_argument("--watch", action="store_true", help="live grid: one tile per sandbox, the agents working in parallel")
 ap.add_argument("--keep", action="store_true", help="leave the shipped library in projects/studio-demo/out")
 opts = ap.parse_args()
 
@@ -136,7 +142,7 @@ def start_engineer(oc, task, board_ns):
                     metadata={"role": "engineer", "task": task["name"]}), task
 
 
-def run_engineer(sbx, task):
+def run_engineer(sbx, task, reporter):
     """Run the engineer agent: it reads the whiteboard, writes a function + test, runs it, posts its note."""
     built = {"name": task["name"], "ok": False, "error": "the engineer returned nothing"}
 
@@ -145,10 +151,28 @@ def run_engineer(sbx, task):
         if line.startswith("RESULT "):
             built = json.loads(line[7:])
             return
-        if not line.startswith("STEP "):
-            return
-        s = json.loads(line[5:])
-        who = f"[bold]{task['name']}[/] [dim]({sbx.oneclaw.name})[/]"
+        if line.startswith("STEP "):
+            reporter.engineer_step(task["name"], sbx.oneclaw.name, json.loads(line[5:]))
+
+    sbx.files.write("/home/user/task.json", json.dumps(task))
+    sbx.files.write("/home/user/engineer.py", (ROOT / "agents/engineer.py").read_text())
+    sbx.commands.run("python3 /home/user/engineer.py /home/user/task.json /home/user/out",
+                     timeout=520, on_stdout=Lines(on_line))
+    reporter.engineer_result(task["name"], built)
+    return built
+
+
+class Plain:
+    """Prints each event as a line, in order — the default view."""
+
+    def hire(self, task, ident): pass
+
+    def board(self, ns, enabled):
+        con.print(f"  [dim]whiteboard[/] {ns} [dim]· 1Claw agent memory, only the studio can read it; every post audited[/]"
+                  if enabled else "  [dim]whiteboard skipped (this org's agents have no memory enabled); shipping without it[/]")
+
+    def engineer_step(self, task, ident, s):
+        who = f"[bold]{task}[/] [dim]({ident})[/]"
         if s["kind"] == "screened" and s.get("withheld"):
             for w in s["withheld"]:
                 con.print(f"  [bold red]⛔ 1Claw withheld[/] the {w['what']} of {who}  [red]{w['why']}[/]")
@@ -165,13 +189,156 @@ def run_engineer(sbx, task):
             mark = "[green]✓[/]" if s["passed"] else "[bold red]✗[/]"
             con.print(f"  {mark} {who} wrote its function and {'its test passes' if s['passed'] else 'its test fails'}")
         elif s["kind"] == "retry":
-            con.print(f"  [dim]{task['name']}: model call retried ({str(s['reason'])[:60]}…)[/]")
+            con.print(f"  [dim]{task}: model call retried ({str(s['reason'])[:60]}…)[/]")
 
-    sbx.files.write("/home/user/task.json", json.dumps(task))
-    sbx.files.write("/home/user/engineer.py", (ROOT / "agents/engineer.py").read_text())
-    sbx.commands.run("python3 /home/user/engineer.py /home/user/task.json /home/user/out",
-                     timeout=520, on_stdout=Lines(on_line))
-    return built
+    def engineer_result(self, task, result): pass
+
+    def studio(self, hired):
+        con.print("\n  [bold]the studio[/]")
+        for sbx, task in hired:
+            con.print(f"  [dim]·[/] {task['name']} [dim]→ 1Claw agent[/] {sbx.oneclaw.name} [dim]· 1Claw-only egress · no keys[/]")
+
+    def reviewer_start(self, ident):
+        con.print("\n  [bold]review[/]")
+        con.print(f"  [dim]reviewer[/] {ident} [dim]· may reach: 1Claw, package registries[/]")
+
+    def reviewer_step(self, s):
+        if s["kind"] == "screened":
+            con.print(f"  [green]✓[/] 1Claw screened {s['checked']} parts of the studio's work")
+            for w in s.get("withheld", []):
+                con.print(f"  [bold red]⛔ withheld[/] {w['what']}  [red]{w['why']}[/]")
+        elif s["kind"] == "tests":
+            if s["ran"]:
+                con.print("  [green]✓ full test suite passes[/]" if s["passed"] else "  [bold red]✗ test suite fails[/]")
+            else:
+                con.print(f"  [dim]tests: {s['output']}[/]")
+
+    def reviewer_result(self, review): pass
+
+    def whiteboard(self, boards): pass  # the Plain view already streamed every post
+
+
+# Phase → (progress, label, colour). Engineers announce phases in this order; the board/build gap is animated.
+PHASES = {
+    "starting": (0.05, "starting", "dim"),
+    "screened": (0.12, "screened", "yellow"),
+    "secured": (0.22, "no keys · secured", "green"),
+    "reading": (0.35, "reading brief", "cyan"),
+    "building": (0.55, "building…", "cyan"),
+    "tests_pass": (0.92, "tests pass", "green"),
+    "tests_fail": (0.92, "tests fail", "red"),
+    "posted": (1.0, "posted to board", "green"),
+}
+
+
+class Dashboard:
+    """A live grid: one tile per sandbox, the studio's agents working in parallel. Rendered by rich.Live."""
+
+    def __init__(self, product, request, hired, board_ns):
+        self.product, self.request, self.board_ns, self.board_on = product, request, board_ns, False
+        self.reviewer = None  # (ident, phase, detail)
+        self.t = {task["name"]: {"ident": sbx.oneclaw.name, "phase": "starting", "withheld": [], "secrets": None,
+                                 "since": time.monotonic(), "module_file": None}
+                  for sbx, task in hired}
+
+    # ---- event sink (same interface as Plain) ----
+    def hire(self, task, ident): pass
+
+    def board(self, ns, enabled):
+        self.board_ns, self.board_on = ns, enabled
+
+    def engineer_step(self, task, ident, s):
+        st = self.t[task]
+        k = s["kind"]
+        if k == "screened":
+            st["withheld"] = [w["what"] for w in s.get("withheld", [])]
+            if st["phase"] == "starting":
+                st["phase"] = "screened"
+        elif k == "no_secrets":
+            st["secrets"] = s["secret_env_vars"]
+            st["phase"] = "secured"
+        elif k == "board_seen":
+            st["phase"], st["since"] = "reading", time.monotonic()
+        elif k == "retry":
+            st["since"] = time.monotonic()  # keep the build bar honest across a retry
+        elif k == "tested":
+            st["phase"] = "tests_pass" if s["passed"] else "tests_fail"
+        elif k == "posted":
+            if st["phase"] in ("tests_pass", "tests_fail"):
+                st["phase"] = "posted"
+
+    def engineer_result(self, task, result):
+        self.t[task]["module_file"] = result.get("module_file")
+
+    def studio(self, hired): pass
+
+    def reviewer_start(self, ident):
+        self.reviewer = [ident, "screening the studio's work", ""]
+
+    def reviewer_step(self, s):
+        if not self.reviewer:
+            return
+        if s["kind"] == "screened":
+            self.reviewer[1] = f"screened {s['checked']} parts"
+        elif s["kind"] == "tests" and s["ran"]:
+            self.reviewer[1] = "full test suite passes" if s["passed"] else "test suite fails"
+
+    def reviewer_result(self, review):
+        if self.reviewer and review:
+            self.reviewer[2] = review["verdict"].replace("_", " ")
+
+    def whiteboard(self, boards): pass
+
+    # ---- rendering ----
+    def _bar(self, st):
+        prog, _, colour = PHASES[st["phase"]]
+        if st["phase"] == "building":  # asymptotic crawl toward the next phase while the model works
+            prog = 0.35 + 0.5 * (1 - math.exp(-(time.monotonic() - st["since"]) / 7))
+        filled = max(0, min(10, round(prog * 10)))
+        return Text("▓" * filled, style=colour) + Text("░" * (10 - filled), style="dim")
+
+    def _tile(self, task, st):
+        _, label, colour = PHASES[st["phase"]]
+        if st["phase"] == "building":
+            label = "building" + "." * (1 + int(time.monotonic() * 2) % 3)
+        done = st["phase"] in ("posted", "tests_fail")
+        border = {"green": "green", "red": "red", "cyan": "cyan", "yellow": "yellow"}.get(colour, "dim") if done or st["phase"] == "building" else "dim"
+        body = Text()
+        body.append(f"{st['ident']}\n", style="dim")
+        if st["withheld"]:
+            body.append(f"⛔ withheld: {', '.join(st['withheld'])}\n", style="red")
+        elif st["secrets"] == []:
+            body.append("1Claw-only · no keys\n", style="green")
+        else:
+            body.append("1Claw-only egress\n", style="dim")
+        tick = "✓ " if st["phase"] in ("tests_pass", "posted") else ("✗ " if st["phase"] == "tests_fail" else "▸ ")
+        body.append(tick + label + "\n", style=colour)
+        body.append_text(self._bar(st))
+        return Panel(body, title=f"[bold]{task}[/]", border_style=border, padding=(0, 1))
+
+    def __rich__(self):
+        live = sum(1 for st in self.t.values() if st["phase"] not in ("posted", "tests_fail"))
+        head = Text()
+        head.append(f"  1CLAW STUDIO · {self.product}", style="bold")
+        head.append(f"        ● {live} engineer{'s' if live != 1 else ''} working\n", style="cyan" if live else "dim")
+        head.append(f"  {self.request}\n", style="dim")
+        tiles = Columns([self._tile(name, st) for name, st in self.t.items()], equal=True, expand=True)
+        rows = []
+        for name, st in self.t.items():
+            brief = "briefed" if st["phase"] not in ("starting", "screened", "secured") else "…"
+            colour = PHASES[st["phase"]][2]
+            status = f"{st['phase'].replace('_', ' ')}" + (f" ({st['module_file']})" if st["module_file"] else "")
+            rows.append(Text(f"   • {name:<12} {brief} → ", style="dim") + Text(status, style=colour))
+        board_title = (f"  whiteboard {self.board_ns}  (1Claw memory · every entry audited)"
+                       if self.board_on else "  whiteboard skipped (agents have no memory enabled)")
+        parts = [head, tiles, Text(board_title, style="dim"), *rows]
+        if self.reviewer:
+            ident, detail, verdict = self.reviewer
+            rt = Text(f"\n  review  {ident}  ", style="bold") + Text(detail, style="cyan")
+            if verdict:
+                rt += Text(f"  → {verdict}", style="bold")
+            parts.append(rt)
+        return Group(*parts)
 
 
 print_banner(con, subtitle="example · a studio of agents shipping software on a 1Claw whiteboard")
@@ -184,75 +351,65 @@ board = Whiteboard(f"studio-{int(time.time() * 1000):x}")
 crew = []
 review = None
 try:
-    # 1. Hire the engineers (parallel), each with a board (its own 1Claw memory namespace), then post each its brief.
+    # 1. Hire the engineers (parallel), each with a board (its own 1Claw memory namespace).
     with cf.ThreadPoolExecutor(max_workers=len(spec["tasks"])) as pool:
         hired = list(pool.map(lambda t: start_engineer(oc, t, board.ns), spec["tasks"]))
     crew = [sbx for sbx, _ in hired]
-    for sbx, task in hired:
-        board.post(sbx.oneclaw.agent_id, "brief",
-                   {"by": "planner", "request": spec["request"], "task": task["name"], "signature": task.get("signature")})
-    if board.enabled:
-        con.print(f"  [dim]whiteboard[/] {board.ns} [dim]· 1Claw agent memory, only the studio can read it; every post audited[/]")
-    else:
-        con.print("  [dim]whiteboard skipped (this org's agents have no memory enabled); shipping without it[/]")
 
-    # 2. Engineers work in parallel: each reads the board, builds, posts back.
-    with cf.ThreadPoolExecutor(max_workers=len(hired)) as pool:
-        built = list(pool.map(lambda h: run_engineer(h[0], h[1]), hired))
-
-    con.print("\n  [bold]the studio[/]")
-    for sbx, task in hired:
-        con.print(f"  [dim]·[/] {task['name']} [dim]→ 1Claw agent[/] {sbx.oneclaw.name} [dim]· 1Claw-only egress · no keys[/]")
-
-    shipped = [b for b in built if b.get("ok") and b.get("tests_passed")]
-    failed = [b for b in built if not (b.get("ok") and b.get("tests_passed"))]
-
-    # 3. Reviewer: its own sandbox, may reach the registries to run the whole suite. Reuses pr_reviewer.py.
-    con.print("\n  [bold]review[/]")
+    reporter = Dashboard(spec["product"], spec["request"], hired, board.ns) if opts.watch else Plain()
+    live = Live(reporter, console=con, auto_refresh=True, refresh_per_second=8) if opts.watch else nullcontext()
 
     def on_review(line):
         global review
         if line.startswith("REVIEW "):
             review = json.loads(line[7:])
-            return
-        if not line.startswith("STEP "):
-            return
-        s = json.loads(line[5:])
-        if s["kind"] == "screened":
-            con.print(f"  [green]✓[/] 1Claw screened {s['checked']} parts of the studio's work")
-            for w in s.get("withheld", []):
-                con.print(f"  [bold red]⛔ withheld[/] {w['what']}  [red]{w['why']}[/]")
-        elif s["kind"] == "tests":
-            if s["ran"]:
-                con.print("  [green]✓ full test suite passes[/]" if s["passed"] else "  [bold red]✗ test suite fails[/]")
-            else:
-                con.print(f"  [dim]tests: {s['output']}[/]")
+        elif line.startswith("STEP "):
+            reporter.reviewer_step(json.loads(line[5:]))
 
-    with oc.sandbox(timeout=900, allow_out=REGISTRIES) as sbx:
-        con.print(f"  [dim]reviewer[/] {sbx.oneclaw.name} [dim]· may reach: 1Claw, package registries[/]")
-        ok_built = [b for b in built if b.get("ok")]
-        for b in ok_built:
-            sbx.files.write(f"/home/user/repo/{b['module_file']}", b.get("module", ""))
-            sbx.files.write(f"/home/user/repo/{b['test_file']}", b.get("test", ""))
-        diff_parts = []
-        for b in ok_built:
-            for path, body in ((b["module_file"], b.get("module", "")), (b["test_file"], b.get("test", ""))):
-                diff_parts += [f"diff --git a/{path} b/{path}", "new file mode 100644", "--- /dev/null", f"+++ b/{path}"]
-                diff_parts += [f"+{ln}" for ln in body.split("\n")]
-        meta = {"number": 1, "title": f"{spec['product']}: {', '.join(t['name'] for t in spec['tasks'])}",
-                "body": spec["request"], "author": "the-studio"}
-        sbx.files.write("/home/user/pr.json", json.dumps(meta))
-        sbx.files.write("/home/user/pr.diff", "\n".join(diff_parts))
-        sbx.files.write("/home/user/pr_reviewer.py", (ROOT / "agents/pr_reviewer.py").read_text())
-        sbx.commands.run("python3 /home/user/pr_reviewer.py /home/user/repo /home/user/pr.json /home/user/pr.diff",
-                         timeout=880, on_stdout=Lines(on_review))
+    with live:
+        # Post each engineer its brief, then let the engineers work in parallel: read the brief, build, post back.
+        for sbx, task in hired:
+            board.post(sbx.oneclaw.agent_id, "brief",
+                       {"by": "planner", "request": spec["request"], "task": task["name"], "signature": task.get("signature")})
+        reporter.board(board.ns, board.enabled)
 
-    # 4. Tell each engineer the outcome, then read every board back: the studio's audited collaboration record.
-    if board.enabled:
-        for sbx, _ in hired:
-            board.post(sbx.oneclaw.agent_id, "shipped",
-                       {"by": "studio", "shipped": [b["module_file"] for b in shipped],
-                        "verdict": review["verdict"] if review else None})
+        with cf.ThreadPoolExecutor(max_workers=len(hired)) as pool:
+            built = list(pool.map(lambda h: run_engineer(h[0], h[1], reporter), hired))
+        reporter.studio(hired)
+
+        shipped = [b for b in built if b.get("ok") and b.get("tests_passed")]
+        failed = [b for b in built if not (b.get("ok") and b.get("tests_passed"))]
+
+        # 2. Reviewer: its own sandbox, may reach the registries to run the whole suite. Reuses pr_reviewer.py.
+        with oc.sandbox(timeout=900, allow_out=REGISTRIES) as sbx:
+            reporter.reviewer_start(sbx.oneclaw.name)
+            ok_built = [b for b in built if b.get("ok")]
+            for b in ok_built:
+                sbx.files.write(f"/home/user/repo/{b['module_file']}", b.get("module", ""))
+                sbx.files.write(f"/home/user/repo/{b['test_file']}", b.get("test", ""))
+            diff_parts = []
+            for b in ok_built:
+                for path, body in ((b["module_file"], b.get("module", "")), (b["test_file"], b.get("test", ""))):
+                    diff_parts += [f"diff --git a/{path} b/{path}", "new file mode 100644", "--- /dev/null", f"+++ b/{path}"]
+                    diff_parts += [f"+{ln}" for ln in body.split("\n")]
+            meta = {"number": 1, "title": f"{spec['product']}: {', '.join(t['name'] for t in spec['tasks'])}",
+                    "body": spec["request"], "author": "the-studio"}
+            sbx.files.write("/home/user/pr.json", json.dumps(meta))
+            sbx.files.write("/home/user/pr.diff", "\n".join(diff_parts))
+            sbx.files.write("/home/user/pr_reviewer.py", (ROOT / "agents/pr_reviewer.py").read_text())
+            sbx.commands.run("python3 /home/user/pr_reviewer.py /home/user/repo /home/user/pr.json /home/user/pr.diff",
+                             timeout=880, on_stdout=Lines(on_review))
+        reporter.reviewer_result(review)
+
+        # 3. Tell each engineer the outcome (an audited write), so its board holds the final record.
+        if board.enabled:
+            for sbx, _ in hired:
+                board.post(sbx.oneclaw.agent_id, "shipped",
+                           {"by": "studio", "shipped": [b["module_file"] for b in shipped],
+                            "verdict": review["verdict"] if review else None})
+
+    # 4. The streamed view already showed every post; the live grid shows the boards itself. Otherwise read them back.
+    if board.enabled and not opts.watch:
         boards = [(task["name"], board.read(sbx.oneclaw.agent_id)) for sbx, task in hired]
         if any(notes for _, notes in boards):
             con.print("\n  [bold]the whiteboard[/] [dim](each engineer's board in 1Claw memory, every entry an audited write)[/]")

@@ -188,7 +188,11 @@ in it; 1Claw screens the description, agent-instruction files and diff before th
 a verdict and line-level findings, and `--post` puts them on the PR. [`agents/github-action.yml`](agents/github-action.yml)
 runs it on every pull request.
 
-**A studio of agents shipping software** (`07`). A whole company of agents working on one feature at once. The planner
+**A studio of agents shipping software** (`07`). A whole company of agents working on one feature at once.
+
+![The studio: a grid of sandboxed agents building a feature in parallel on a 1Claw whiteboard](docs/studio.gif)
+
+The planner
 splits the feature into tasks and hands one to each engineer; the engineers run in parallel, every one its own E2B
 sandbox with its own 1Claw identity, no keys inside and egress locked to 1Claw alone, so a task description that tries
 to make an engineer leak a secret has nothing to leak and nowhere to send it. 1Claw screens every task before the
@@ -210,6 +214,7 @@ don't have memory enabled, the whiteboard is skipped and the rest runs unchanged
 
 ```bash
 python python/examples/07_studio.py                 # the demo feature in projects/studio-demo
+python python/examples/07_studio.py --watch          # the live grid above: one tile per sandbox, agents in parallel
 npx tsx typescript/examples/07-studio.ts --keep      # ... and leave the shipped library in projects/studio-demo/out
 ```
 
