@@ -99,7 +99,7 @@ WRAP_UP = ("You have used all your steps. Write your final answer NOW from what 
            "result you can give, and say plainly what is missing or unfinished. Reply ONLY with JSON: {\"answer\": \"...\"}")
 
 
-def run(client, task, tools=("fetch", "remember", "recall", "done"), max_steps=20, model="qwen/qwen3-max",
+def run(client, task, tools=("fetch", "remember", "recall", "done"), max_steps=20, model="deepseek/deepseek-v3.2",
         on_step=None, memory_ns="agent", state=None):
     """Solve the task. `client` provides: think(prompt, system, model), inspect(text), remember(key, value, ns),
     recall(key, ns), and, when those tools are on, call/pay/transact/ask_human/notify. Returns (answer, steps).
