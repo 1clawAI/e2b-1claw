@@ -1,7 +1,7 @@
 /**
  * E2B sandboxes that hold no keys: each gets its own 1Claw identity, injected by E2B at the network layer.
  *
- *     import { OneClaw } from "e2b-oneclaw";
+ *     import { OneClaw } from "e2b-1claw";
  *
  *     const oc = OneClaw.fromEnv();
  *     await oc.withSandbox(async (sbx) => {          // an e2b Sandbox

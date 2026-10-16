@@ -1,4 +1,4 @@
-"""`e2b-oneclaw-gc`: delete child agents whose sandbox is gone.
+"""`e2b-1claw-gc`: delete child agents whose sandbox is gone.
 
 `OneClaw.sandbox()` cleans up after itself, but a host process that crashes or is killed cannot. Run this from a
 cron job or at startup: any child of the parent agent with no running E2B sandbox is deleted, which revokes its
@@ -15,7 +15,7 @@ from .config import ConfigError, Settings
 
 
 def main(argv=None) -> None:
-    ap = argparse.ArgumentParser(prog="e2b-oneclaw-gc", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(prog="e2b-1claw-gc", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--min-age", type=int, default=120,
                     help="only delete children older than this many seconds, so a sandbox that is still starting is safe (default 120)")

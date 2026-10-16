@@ -43,7 +43,7 @@ review = None
 
 
 def github(path, accept="application/vnd.github+json"):
-    headers = {"Accept": accept, "User-Agent": "e2b-oneclaw-pr-review"}
+    headers = {"Accept": accept, "User-Agent": "e2b-1claw-pr-review"}
     if os.environ.get("GITHUB_TOKEN"):
         headers["Authorization"] = f"Bearer {os.environ['GITHUB_TOKEN']}"
     with urllib.request.urlopen(urllib.request.Request(f"https://api.github.com{path}", headers=headers), timeout=30) as r:

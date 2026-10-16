@@ -1,5 +1,5 @@
 # Offline checks on every push and pull request: the tests use fakes for E2B and 1Claw, so no secrets are needed.
-# The live checks are `e2b-oneclaw-verify` and the examples, run against real accounts.
+# The live checks are `e2b-1claw-verify` and the examples, run against real accounts.
 name: CI
 
 on:

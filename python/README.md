@@ -1,4 +1,4 @@
-# e2b-oneclaw for Python
+# e2b-1claw for Python
 
 Give every E2B sandbox its own 1Claw identity, and no keys. The [repository README](../README.md) covers what it
 does, the quickstart, how it works and the security model; this page is the Python reference.
@@ -22,7 +22,7 @@ with oc.sandbox(timeout=600, allow_out=["pypi.org", "files.pythonhosted.org"]) a
 | `oc.start(**opts)` / `oc.stop(sbx)` | the same without a `with` block |
 | `create_identity` / `revoke_identity` | the child-agent lifecycle on its own, if you start sandboxes yourself |
 
-Commands: `e2b-oneclaw-setup`, `e2b-oneclaw-verify`, `e2b-oneclaw-gc` (each takes `--help`).
+Commands: `e2b-1claw-setup`, `e2b-1claw-verify`, `e2b-1claw-gc` (each takes `--help`).
 
 Examples, from the repository root: `python python/examples/01_hello.py` through `04_red_team.py`.
 

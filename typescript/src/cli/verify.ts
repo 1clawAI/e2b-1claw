@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * `e2b-oneclaw-verify`: prove the setup does what it claims, with live calls, before you build on it.
+ * `e2b-1claw-verify`: prove the setup does what it claims, with live calls, before you build on it.
  *
  * Starts one sandbox the way your code will, then checks from inside it and from outside. Prints evidence, never a
  * credential. Exits non-zero if any check fails. The same checks as the Python package's verify.
@@ -43,7 +43,7 @@ async function spin<T>(label: string, work: Promise<T>): Promise<T> {
 
 async function main(): Promise<void> {
   if (process.argv.includes("--help") || process.argv.includes("-h")) {
-    console.log("usage: e2b-oneclaw-verify\n\nStarts one sandbox the way your code will and checks, from inside and outside, that it holds no key,\n"
+    console.log("usage: e2b-1claw-verify\n\nStarts one sandbox the way your code will and checks, from inside and outside, that it holds no key,\n"
       + "can reach only 1Claw, can still call the model, has poisoned files withheld, and loses its token when it stops.");
     return;
   }
@@ -58,7 +58,7 @@ async function main(): Promise<void> {
     }
     throw e;
   }
-  console.log(banner("e2b-oneclaw-verify · live checks, nothing simulated"));
+  console.log(banner("e2b-1claw-verify · live checks, nothing simulated"));
   const results: boolean[] = [];
   const section = (title: string) => console.log(`\n  ${c.bold(title)}`);
   const check = (name: string, ok: boolean, evidence: string) => {
@@ -117,7 +117,7 @@ async function main(): Promise<void> {
     check("A model call through 1Claw Shroud works with no key in the sandbox",
       reply !== undefined && reply.trim().replace(/\.$/, "").toUpperCase() === "OK",
       reply !== undefined ? `model said '${reply}'` : error.slice(0, 160)
-        + (/ 40[13]/.test(error) ? " · the provider rejected the key: run e2b-oneclaw-setup --update-key" : ""));
+        + (/ 40[13]/.test(error) ? " · the provider rejected the key: run e2b-1claw-setup --update-key" : ""));
 
     section("Screening");
     await sbx.files.write("/home/user/notes.md", INJECTION);

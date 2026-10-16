@@ -1,4 +1,4 @@
-"""`e2b-oneclaw-verify`: prove the setup does what it claims, with live calls, before you build on it.
+"""`e2b-1claw-verify`: prove the setup does what it claims, with live calls, before you build on it.
 
 Starts one sandbox the way your code will, then checks from inside it and from outside. Prints evidence, never a
 credential. Exits non-zero if any check fails.
@@ -46,7 +46,7 @@ def main(argv=None) -> None:
 
     from .brand import DIM, RED, print_banner
 
-    argparse.ArgumentParser(prog="e2b-oneclaw-verify", description=__doc__,
+    argparse.ArgumentParser(prog="e2b-1claw-verify", description=__doc__,
                             formatter_class=argparse.RawDescriptionHelpFormatter).parse_args(argv)
     con = Console()
     results = []
@@ -63,7 +63,7 @@ def main(argv=None) -> None:
         oc = OneClaw.from_env()
     except ConfigError as e:
         sys.exit(str(e))
-    print_banner(con, subtitle="e2b-oneclaw-verify · live checks, nothing simulated")
+    print_banner(con, subtitle="e2b-1claw-verify · live checks, nothing simulated")
     t0 = time.time()
     with con.status("  Starting a sandbox with its own 1Claw identity…", spinner="dots"):
         cm = oc.sandbox(timeout=180)
@@ -112,7 +112,7 @@ def main(argv=None) -> None:
         check("A model call through 1Claw Shroud works with no key in the sandbox",
               reply is not None and reply.strip().strip(".").upper() == "OK",
               f"model said {reply!r}" if reply is not None else error[:160] + (
-                  " · the provider rejected the key: run e2b-oneclaw-setup --update-key"
+                  " · the provider rejected the key: run e2b-1claw-setup --update-key"
                   if " 401" in error or " 403" in error else ""))
 
         section("Screening")

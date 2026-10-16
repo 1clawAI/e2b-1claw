@@ -1,4 +1,4 @@
-"""`e2b-oneclaw-setup`: run once. Creates, in your 1Claw account:
+"""`e2b-1claw-setup`: run once. Creates, in your 1Claw account:
 
   - a vault holding your model provider's key (Shroud uses it for the sandboxes; they never see it)
   - a parent agent with strict guardrails. Every sandbox gets a child of it, and a child can never do more than
@@ -77,7 +77,7 @@ def check_token_billing(client) -> None:
 
 def check_key(provider: str, key: str) -> None:
     """Catch a mistyped or revoked key before it is stored. Only OpenRouter has a cheap check here; for other
-    providers, e2b-oneclaw-verify makes a real model call."""
+    providers, e2b-1claw-verify makes a real model call."""
     if provider != "openrouter":
         return
     req = urllib.request.Request("https://openrouter.ai/api/v1/key", headers={"Authorization": f"Bearer {key}"})
@@ -88,7 +88,7 @@ def check_key(provider: str, key: str) -> None:
             sys.exit(f"OpenRouter does not accept that key ({e.code}). Check it at https://openrouter.ai/settings/keys "
                      "and paste it again: the prompt does not echo, so a partial paste is easy to miss.")
     except OSError:
-        pass  # OpenRouter unreachable from here: e2b-oneclaw-verify will still catch a bad key
+        pass  # OpenRouter unreachable from here: e2b-1claw-verify will still catch a bad key
 
 
 def update_key(settings: Settings, provider: str, env_file: str) -> None:
@@ -99,7 +99,7 @@ def update_key(settings: Settings, provider: str, env_file: str) -> None:
     r = settings.oneclaw_client().secrets.set(settings.vault_id, f"providers/{provider}/api-key", key, type="api_key")
     if r.error:
         sys.exit(f"Could not store the key ({r.meta.status}): {r.error.message}")
-    print(f"✓ Stored the new {provider} key in vault {settings.vault_id}. Next: e2b-oneclaw-verify")
+    print(f"✓ Stored the new {provider} key in vault {settings.vault_id}. Next: e2b-1claw-verify")
 
 
 def write_env(path: Path, values: dict[str, str]) -> None:
@@ -114,7 +114,7 @@ def write_env(path: Path, values: dict[str, str]) -> None:
 
 
 def main(argv=None) -> None:
-    ap = argparse.ArgumentParser(prog="e2b-oneclaw-setup", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(prog="e2b-1claw-setup", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--provider", choices=sorted(PROVIDERS),
                     help="the model provider Shroud calls (default: openrouter, or openai with --token-billing)")
     ap.add_argument("--model", help="the model the sandboxes call (default for openrouter: deepseek/deepseek-v4.1-flash; "
@@ -171,7 +171,7 @@ def main(argv=None) -> None:
         sys.exit(str(e))
     if settings.parent_agent_id and settings.vault_id:
         sys.exit(f"{args.env_file} already names a parent agent and vault. To replace the provider key, run "
-                 "`e2b-oneclaw-setup --update-key`; to start over, remove those two lines.")
+                 "`e2b-1claw-setup --update-key`; to start over, remove those two lines.")
 
     from rich.console import Console
     from rich.panel import Panel
@@ -182,11 +182,11 @@ def main(argv=None) -> None:
     con = Console()
     client = settings.oneclaw_client()
     if args.token_billing:
-        print_banner(con, subtitle="e2b-oneclaw-setup · 1Claw token billing: no model key anywhere, and the parent agent")
+        print_banner(con, subtitle="e2b-1claw-setup · 1Claw token billing: no model key anywhere, and the parent agent")
         check_token_billing(client)
         key = None
     else:
-        print_banner(con, subtitle="e2b-oneclaw-setup · a vault for your model key, and the parent agent every sandbox comes from")
+        print_banner(con, subtitle="e2b-1claw-setup · a vault for your model key, and the parent agent every sandbox comes from")
         key = os.environ.get(PROVIDERS[args.provider]) or getpass.getpass(f"  {args.provider} API key (not echoed): ").strip()
         if not key:
             sys.exit("No provider key given.")
@@ -232,7 +232,7 @@ def main(argv=None) -> None:
     write_env(Path(args.env_file), values)
     done(f"Wrote the IDs to {args.env_file}", f"provider {args.provider} · model {model}" + (" · 1Claw token billing" if not key else ""))
     con.print()
-    con.print(Panel(Text.assemble(("Ready. ", "bold green"), ("Next:  ", DIM), ("e2b-oneclaw-verify", "bold"),
+    con.print(Panel(Text.assemble(("Ready. ", "bold green"), ("Next:  ", DIM), ("e2b-1claw-verify", "bold"),
                                   ("   then   ", DIM), ("python examples/01_hello.py", "bold")),
                     border_style="green", expand=False, padding=(0, 2)))
 

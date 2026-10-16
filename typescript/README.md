@@ -1,4 +1,4 @@
-# e2b-oneclaw for TypeScript
+# e2b-1claw for TypeScript
 
 Give every E2B sandbox its own 1Claw identity, and no keys. The [repository README](../README.md) covers what it
 does, the quickstart, how it works and the security model; this page is the TypeScript reference.
@@ -8,7 +8,7 @@ cd typescript && npm install   # Node 20+; also builds the package
 ```
 
 ```ts
-import { OneClaw } from "e2b-oneclaw";
+import { OneClaw } from "e2b-1claw";
 
 const oc = OneClaw.fromEnv();                   // reads .env here, or one level up
 await oc.withSandbox(async (sbx) => {
@@ -32,7 +32,7 @@ TypeScript host can run Python agents too.
 1Claw's TypeScript SDK has no helper for child agents yet, so this package calls that endpoint through the SDK's
 authenticated HTTP layer.
 
-Commands: `npx e2b-oneclaw-setup`, `npx e2b-oneclaw-verify`, `npx e2b-oneclaw-gc` (each takes `--help`).
+Commands: `npx e2b-1claw-setup`, `npx e2b-1claw-verify`, `npx e2b-1claw-gc` (each takes `--help`).
 
 Examples: `npx tsx examples/01-hello.ts` through `04-red-team.ts`.
 

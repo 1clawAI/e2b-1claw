@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /**
- * `e2b-oneclaw-gc`: delete child agents whose sandbox is gone.
+ * `e2b-1claw-gc`: delete child agents whose sandbox is gone.
  *
  * `oc.withSandbox()` cleans up after itself, but a host process that crashes or is killed cannot. Run this from a
  * cron job or at startup: any child of the parent agent with no running E2B sandbox is deleted, which revokes its
  * token. Children younger than --min-age seconds (default 120) are left alone, so a sandbox still starting is safe.
  *
- *   e2b-oneclaw-gc [--dry-run] [--min-age 120]
+ *   e2b-1claw-gc [--dry-run] [--min-age 120]
  */
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";

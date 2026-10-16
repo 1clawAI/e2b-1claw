@@ -3,7 +3,7 @@
 An official [1Claw](https://1claw.co) starter: give every [E2B](https://e2b.dev) sandbox its own 1Claw identity, and
 no keys — in **Python** or **TypeScript**.
 
-> **Status: preview, still being improved.** It works end to end today (see `e2b-oneclaw-verify`), and fixes are
+> **Status: preview, still being improved.** It works end to end today (see `e2b-1claw-verify`), and fixes are
 > still landing. Feedback welcome as issues.
 
 Your agent runs in an [E2B](https://e2b.dev) sandbox. Usually its API keys run in there with it, as environment
@@ -22,7 +22,7 @@ with oc.sandbox() as sbx:                      # a normal e2b.Sandbox
 ```
 
 ```ts
-import { OneClaw } from "e2b-oneclaw";
+import { OneClaw } from "e2b-1claw";
 
 const oc = OneClaw.fromEnv();
 await oc.withSandbox(async (sbx) => {          // a normal e2b Sandbox
@@ -41,8 +41,8 @@ await oc.withSandbox(async (sbx) => {          // a normal e2b Sandbox
 
 | | |
 |---|---|
-| [`python/`](python) | the `e2b-oneclaw` Python package, its commands, examples and tests |
-| [`typescript/`](typescript) | the `e2b-oneclaw` npm package, the same API and commands, examples and tests |
+| [`python/`](python) | the `e2b-1claw` Python package, its commands, examples and tests |
+| [`typescript/`](typescript) | the `e2b-1claw` npm package, the same API and commands, examples and tests |
 | [`agents/`](agents) | the agents that run inside the sandbox (data analyst, PR reviewer) and a GitHub Action |
 | [`projects/`](projects), [`datasets/`](datasets) | sample projects, a demo pull request and sample data the examples use |
 
@@ -56,13 +56,13 @@ You need:
   sandboxes up to 1 hour). E2B's per-host request transforms, which this relies on, are in public beta.
 - **A [1Claw](https://1claw.co) account**, with a user API key (`1ck_…`) or a CLI login.
 - **A model provider key, or 1Claw token billing.** OpenRouter works out of the box. For OpenAI, Anthropic or Google,
-  give setup the model to use: `e2b-oneclaw-setup --provider openai --model <a model your account can call>`.
-  Or skip the key entirely: with LLM token billing on in your 1Claw organisation, `e2b-oneclaw-setup --token-billing`
+  give setup the model to use: `e2b-1claw-setup --provider openai --model <a model your account can call>`.
+  Or skip the key entirely: with LLM token billing on in your 1Claw organisation, `e2b-1claw-setup --token-billing`
   has 1Claw call the model (OpenAI or Google; default `gpt-4o-mini`) and bill you per token. See below.
 - **Python 3.10+** or **Node 20+**, depending on the package you use.
 
 ```bash
-git clone https://github.com/1clawAI/e2b-oneclaw.git && cd e2b-oneclaw
+git clone https://github.com/1clawAI/e2b-1claw.git && cd e2b-1claw
 
 echo "E2B_API_KEY=e2b_..."      >> .env
 echo "ONECLAW_API_KEY=1ck_..."  >> .env     # a 1Claw user API key from the dashboard. Instead of this line you can
@@ -75,10 +75,10 @@ echo "ONECLAW_API_KEY=1ck_..."  >> .env     # a 1Claw user API key from the dash
 python -m venv .venv && source .venv/bin/activate
 pip install -e python
 
-e2b-oneclaw-setup      # once: a vault for your model key + a parent agent. Asks for the provider key, never prints it.
+e2b-1claw-setup      # once: a vault for your model key + a parent agent. Asks for the provider key, never prints it.
                        # It checks the key with OpenRouter first, and if any step fails it removes what it made.
-                       # Wrong key later? `e2b-oneclaw-setup --update-key` replaces it in place.
-e2b-oneclaw-verify     # proves it works, with live calls (see below); exits non-zero if anything fails
+                       # Wrong key later? `e2b-1claw-setup --update-key` replaces it in place.
+e2b-1claw-verify     # proves it works, with live calls (see below); exits non-zero if anything fails
 python python/examples/01_hello.py
 ```
 
@@ -87,15 +87,15 @@ python python/examples/01_hello.py
 ```bash
 cd typescript && npm install          # also builds the package
 
-npx e2b-oneclaw-setup                 # the same setup (skip it if you already ran the Python one)
-npx e2b-oneclaw-verify
+npx e2b-1claw-setup                 # the same setup (skip it if you already ran the Python one)
+npx e2b-1claw-verify
 npx tsx examples/01-hello.ts
 ```
 
-`e2b-oneclaw-verify` starts a sandbox the way your code will and checks, from inside and outside, that it holds no
+`e2b-1claw-verify` starts a sandbox the way your code will and checks, from inside and outside, that it holds no
 key, can reach only 1Claw, can still call the model, has poisoned files withheld, and loses its token when it stops:
 
-![e2b-oneclaw-verify: seven live checks, all passing](docs/verify.png)
+![e2b-1claw-verify: seven live checks, all passing](docs/verify.png)
 
 The control check gets `402 Payment Required` rather than `401`: with no credential at all, 1Claw offers
 pay-per-call (x402). Either way the request is refused. The timing line under the sandbox ID shows how long each
@@ -111,7 +111,7 @@ flowchart LR
     A -- "request, no credential" --> N{{E2B network layer<br/>allows only 1Claw<br/>adds this sandbox's token}}
     N --> C[1Claw<br/>identity · screening · policy · audit]
     C -- "adds the model key" --> M[(model provider)]
-    H[your host<br/>e2b-oneclaw] -. "creates / deletes the child agent<br/>stores its token as an E2B secret" .-> C
+    H[your host<br/>e2b-1claw] -. "creates / deletes the child agent<br/>stores its token as an E2B secret" .-> C
     H -. "starts the sandbox with network rules" .-> N
 ```
 
@@ -276,7 +276,7 @@ for checks from your host; never pass it into the sandbox), and its startup timi
 `oneclawTimings`.
 
 If your host process is killed before it cleans up, the sandbox runs on until its `timeout` (E2B then stops it),
-and its 1Claw agent stays behind. `e2b-oneclaw-gc` deletes child agents whose sandbox is no longer running
+and its 1Claw agent stays behind. `e2b-1claw-gc` deletes child agents whose sandbox is no longer running
 (`--dry-run` first). It leaves children younger than two minutes alone (`--min-age`), so a sandbox that is still
 starting is safe. Run it on a schedule if you start many sandboxes, and keep `timeout` close to what a sandbox needs.
 
@@ -306,7 +306,7 @@ Setup puts two limits on the parent agent, and every sandbox's agent inherits th
   provider. 1Claw checks each call before it runs, against what it could cost at its `max_tokens`, so allow at least
   a few cents.
 
-To change them on an existing setup: `e2b-oneclaw-setup --set-limits --model <model> --daily-budget 5` (or
+To change them on an existing setup: `e2b-1claw-setup --set-limits --model <model> --daily-budget 5` (or
 `--any-model`, or `--daily-budget 0` to remove the budget). New sandboxes get the change; running ones keep theirs.
 
 Both limits were tested live. 1Claw also has a per-minute request limit, but in testing it was not a reliable cap,
@@ -319,7 +319,7 @@ so this starter does not rely on it.
   both.
 - **If injection fails, requests fail closed.** E2B adds the token only to HTTPS requests, and if it cannot resolve
   the stored secret it forwards the request without it. 1Claw then refuses the request, so a broken setup shows up
-  as errors, never as a sandbox acting without its identity. `e2b-oneclaw-verify` checks this path.
+  as errors, never as a sandbox acting without its identity. `e2b-1claw-verify` checks this path.
 - **E2B re-signs HTTPS to add the token.** It does so with its own CA, which it installs in the sandbox's system
   store. Python and curl use that store; Node does not, so both packages set `NODE_EXTRA_CA_CERTS` in every sandbox.
   If you start sandboxes another way, set it yourself or Node's `fetch` will fail with
@@ -344,11 +344,11 @@ so this starter does not rely on it.
 ```bash
 # Python, from the repository root
 pip install -e 'python[dev]' && pytest -q python/tests && ruff check python agents   # offline
-e2b-oneclaw-verify                                                                   # live
+e2b-1claw-verify                                                                   # live
 
 # TypeScript, from typescript/
 npm install && npm test && npm run typecheck                                         # offline
-npx e2b-oneclaw-verify                                                               # live
+npx e2b-1claw-verify                                                               # live
 ```
 
 CI runs the offline checks on every push and pull request (Python 3.10-3.14, Node 20 and 22).

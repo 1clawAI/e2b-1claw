@@ -1,4 +1,4 @@
-/** Offline tests: fake E2B and 1Claw, so they run without accounts. `e2b-oneclaw-verify` is the live test. */
+/** Offline tests: fake E2B and 1Claw, so they run without accounts. `e2b-1claw-verify` is the live test. */
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -70,7 +70,7 @@ afterEach(() => {
 const settings = { e2bApiKey: "e2b", oneclawApiKey: "1ck_x", parentAgentId: "parent-1", vaultId: "vault-1" };
 
 test("loadDotenv does not override what is already set", () => {
-  const dir = mkdtempSync(join(tmpdir(), "e2b-oneclaw-"));
+  const dir = mkdtempSync(join(tmpdir(), "e2b-1claw-"));
   writeFileSync(join(dir, ".env"), "A=from_file\nB='quoted'\n# C=no\n");
   process.env.A = "from_env";
   delete process.env.B;
@@ -82,14 +82,14 @@ test("loadDotenv does not override what is already set", () => {
 
 test("settings explain what is missing", () => {
   const cwd = process.cwd();
-  process.chdir(mkdtempSync(join(tmpdir(), "e2b-oneclaw-")));
+  process.chdir(mkdtempSync(join(tmpdir(), "e2b-1claw-")));
   try {
     for (const k of ["E2B_API_KEY", "ONECLAW_API_KEY", "ONECLAW_PARENT_AGENT_ID", "ONECLAW_VAULT_ID"]) delete process.env[k];
     process.env.HOME = mkdtempSync(join(tmpdir(), "home-")); // no CLI login here
     assert.throws(() => settingsFromEnv(), (e: Error) => e instanceof ConfigError && /E2B_API_KEY/.test(e.message));
     process.env.E2B_API_KEY = "e2b_x";
     process.env.ONECLAW_API_KEY = "1ck_x";
-    assert.throws(() => settingsFromEnv(), /e2b-oneclaw-setup/);
+    assert.throws(() => settingsFromEnv(), /e2b-1claw-setup/);
   } finally {
     process.chdir(cwd);
   }
@@ -144,7 +144,7 @@ test("cleanup runs even if the callback throws", async () => {
 });
 
 test("readUntrusted withholds instructions and fails closed", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "e2b-oneclaw-"));
+  const dir = mkdtempSync(join(tmpdir(), "e2b-1claw-"));
   const file = join(dir, "README.md");
   writeFileSync(file, "hello");
   const oc = await import("../src/inside/oneclaw-sandbox.mjs");

@@ -32,7 +32,7 @@ class OneClawError(RuntimeError):
 
 
 def request(method, url, body=None, headers=None, timeout=120):
-    h = {"Content-Type": "application/json", "User-Agent": "e2b-oneclaw/1"}
+    h = {"Content-Type": "application/json", "User-Agent": "e2b-1claw/1"}
     h.update(headers or {})
     req = urllib.request.Request(url, method=method, headers=h, data=None if body is None else json.dumps(body).encode())
     try:

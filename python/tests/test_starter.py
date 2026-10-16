@@ -1,4 +1,4 @@
-"""Offline tests: fake E2B and 1Claw, so they run without accounts. `e2b-oneclaw-verify` is the live test."""
+"""Offline tests: fake E2B and 1Claw, so they run without accounts. `e2b-1claw-verify` is the live test."""
 import base64
 import io
 import json
@@ -99,7 +99,7 @@ def test_settings_explain_what_is_missing(monkeypatch, tmp_path):
     with pytest.raises(config.ConfigError, match="ONECLAW_API_KEY"):
         config.Settings.from_env()
     monkeypatch.setenv("ONECLAW_API_KEY", "1ck_x")
-    with pytest.raises(config.ConfigError, match="e2b-oneclaw-setup"):
+    with pytest.raises(config.ConfigError, match="e2b-1claw-setup"):
         config.Settings.from_env()
 
 

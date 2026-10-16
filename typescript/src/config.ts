@@ -5,8 +5,8 @@
  *
  *   E2B_API_KEY               from https://e2b.dev/dashboard
  *   ONECLAW_API_KEY           a 1Claw user API key (1ck_...), or leave it out to use a `1claw login` session
- *   ONECLAW_PARENT_AGENT_ID   written by `e2b-oneclaw-setup`
- *   ONECLAW_VAULT_ID          written by `e2b-oneclaw-setup`
+ *   ONECLAW_PARENT_AGENT_ID   written by `e2b-1claw-setup`
+ *   ONECLAW_VAULT_ID          written by `e2b-1claw-setup`
  *   ONECLAW_BILLING           `token` when setup used --token-billing: 1Claw pays the model provider, no key in the vault
  */
 import { existsSync, readFileSync } from "node:fs";
@@ -79,7 +79,7 @@ export function settingsFromEnv({ requireParent = true, envFile }: { requirePare
   const s: Settings = { e2bApiKey, oneclawApiKey, oneclawToken, parentAgentId: process.env.ONECLAW_PARENT_AGENT_ID, vaultId: process.env.ONECLAW_VAULT_ID,
     tokenBilling: process.env.ONECLAW_BILLING === "token" };
   if (requireParent && !(s.parentAgentId && s.vaultId)) {
-    throw new ConfigError("Run `e2b-oneclaw-setup` once: it creates the parent agent and vault and writes ONECLAW_PARENT_AGENT_ID and ONECLAW_VAULT_ID to .env.");
+    throw new ConfigError("Run `e2b-1claw-setup` once: it creates the parent agent and vault and writes ONECLAW_PARENT_AGENT_ID and ONECLAW_VAULT_ID to .env.");
   }
   return s;
 }

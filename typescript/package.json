@@ -1,5 +1,5 @@
 {
-  "name": "e2b-oneclaw",
+  "name": "e2b-1claw",
   "version": "0.1.0",
   "description": "Give every E2B sandbox its own 1Claw identity, and no keys",
   "license": "MIT",
@@ -16,9 +16,9 @@
     }
   },
   "bin": {
-    "e2b-oneclaw-setup": "./dist/cli/setup.js",
-    "e2b-oneclaw-verify": "./dist/cli/verify.js",
-    "e2b-oneclaw-gc": "./dist/cli/gc.js"
+    "e2b-1claw-setup": "./dist/cli/setup.js",
+    "e2b-1claw-verify": "./dist/cli/verify.js",
+    "e2b-1claw-gc": "./dist/cli/gc.js"
   },
   "files": [
     "dist",

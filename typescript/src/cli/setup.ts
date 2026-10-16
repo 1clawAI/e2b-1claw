@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * `e2b-oneclaw-setup`: run once. Creates, in your 1Claw account:
+ * `e2b-1claw-setup`: run once. Creates, in your 1Claw account:
  *
  *   - a vault holding your model provider's key (Shroud uses it for the sandboxes; they never see it)
  *   - a parent agent with strict guardrails. Every sandbox gets a child of it, and a child can never do more than
@@ -17,7 +17,7 @@
  * billing ($5 by default), spend at most that much on model calls per day. --set-limits changes these on an
  * existing setup.
  *
- *   e2b-oneclaw-setup [--provider openrouter|openai|anthropic|google] [--model M] [--token-billing] [--name N]
+ *   e2b-1claw-setup [--provider openrouter|openai|anthropic|google] [--model M] [--token-billing] [--name N]
  *                     [--env-file F] [--daily-budget USD] [--any-model] [--update-key | --set-limits]
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -95,7 +95,7 @@ async function checkKey(provider: string, key: string): Promise<void> {
         + "the prompt does not echo, so a partial paste is easy to miss.");
     }
   } catch {
-    // OpenRouter unreachable from here: e2b-oneclaw-verify will still catch a bad key.
+    // OpenRouter unreachable from here: e2b-1claw-verify will still catch a bad key.
   }
 }
 
@@ -155,7 +155,7 @@ async function main(): Promise<void> {
     const client = oneclawClient(s) as unknown as OneclawHttp;
     const r = await client.http.request("PUT", `/v1/vaults/${s.vaultId}/secrets/providers/${p}/api-key`, { body: { value: key, type: "api_key" } });
     if (r.error) fail(`Could not store the key (${r.meta?.status}): ${r.error.message}`);
-    return done(`Stored the new ${p} key in vault ${s.vaultId}.`, "Next: e2b-oneclaw-verify");
+    return done(`Stored the new ${p} key in vault ${s.vaultId}.`, "Next: e2b-1claw-verify");
   }
 
   const model = args.model ?? (tokenBilling ? TOKEN_BILLING_MODEL : DEFAULT_MODEL)[provider];
@@ -163,13 +163,13 @@ async function main(): Promise<void> {
   let settings;
   try { settings = settingsFromEnv({ requireParent: false }); } catch (e) { fail(e instanceof ConfigError ? e.message : String(e)); }
   if (settings.parentAgentId && settings.vaultId) {
-    fail(`${envFile} already names a parent agent and vault. To replace the provider key, run \`e2b-oneclaw-setup --update-key\`; to start over, remove those two lines.`);
+    fail(`${envFile} already names a parent agent and vault. To replace the provider key, run \`e2b-1claw-setup --update-key\`; to start over, remove those two lines.`);
   }
   const budget = budgetArg ?? (tokenBilling ? TOKEN_BILLING_DAILY_BUDGET : undefined);
   const client = oneclawClient(settings) as unknown as OneclawHttp;
   let key: string | undefined;
   if (tokenBilling) {
-    console.log(banner("e2b-oneclaw-setup · 1Claw token billing: no model key anywhere, and the parent agent"));
+    console.log(banner("e2b-1claw-setup · 1Claw token billing: no model key anywhere, and the parent agent"));
     // Stop before creating anything if 1Claw will not pay for model calls.
     const st = await client.http.request<{ enabled?: boolean; inference_allowed?: boolean }>("GET", "/v1/billing/llm-token-billing");
     if (st.error) fail(`Could not read the 1Claw LLM token billing status (${st.meta?.status}): ${st.error.message}`);
@@ -177,7 +177,7 @@ async function main(): Promise<void> {
       fail("1Claw LLM token billing is not on for this organisation. Turn it on in the 1Claw dashboard (Billing), or run setup without --token-billing to use your own provider key.");
     }
   } else {
-    console.log(banner("e2b-oneclaw-setup · a vault for your model key, and the parent agent every sandbox comes from"));
+    console.log(banner("e2b-1claw-setup · a vault for your model key, and the parent agent every sandbox comes from"));
     key = process.env[PROVIDERS[provider]] || (await askHidden(`  ${provider} API key (not echoed): `));
     if (!key) fail("No provider key given.");
     await checkKey(provider, key);
@@ -220,7 +220,7 @@ async function main(): Promise<void> {
   writeEnv(envFile, { ONECLAW_PARENT_AGENT_ID: parentId, ONECLAW_VAULT_ID: vaultId, ONECLAW_PROVIDER: provider, ONECLAW_MODEL: model,
     ...(key ? {} : { ONECLAW_BILLING: "token" }) });
   done(`Wrote the IDs to ${envFile}`, `provider ${provider} · model ${model}${key ? "" : " · 1Claw token billing"}`);
-  console.log(`\n  ${c.green("Ready.")}  ${c.dim("Next:")}  ${c.bold("e2b-oneclaw-verify")}   ${c.dim("then")}   ${c.bold("npx tsx examples/01-hello.ts")}\n`);
+  console.log(`\n  ${c.green("Ready.")}  ${c.dim("Next:")}  ${c.bold("e2b-1claw-verify")}   ${c.dim("then")}   ${c.bold("npx tsx examples/01-hello.ts")}\n`);
 }
 
 main().catch((e) => fail(e instanceof Error ? e.message : String(e)));

@@ -35,7 +35,7 @@ export class OneClawError extends Error {
 export async function request(method, url, body, headers = {}, timeoutMs = 120_000) {
   const res = await fetch(url, {
     method,
-    headers: { "Content-Type": "application/json", "User-Agent": "e2b-oneclaw/1", ...headers },
+    headers: { "Content-Type": "application/json", "User-Agent": "e2b-1claw/1", ...headers },
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(timeoutMs),
   });

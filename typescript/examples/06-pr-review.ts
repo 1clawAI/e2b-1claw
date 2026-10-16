@@ -32,7 +32,7 @@ let review: Review | undefined;
 
 async function github(path: string, accept = "application/vnd.github+json"): Promise<any> {
   const res = await fetch(`https://api.github.com${path}`, {
-    headers: { Accept: accept, "User-Agent": "e2b-oneclaw-pr-review", ...(process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}) },
+    headers: { Accept: accept, "User-Agent": "e2b-1claw-pr-review", ...(process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}) },
   });
   if (!res.ok) throw new Error(`GitHub answered ${res.status} for ${path}`);
   return accept.endsWith("json") ? res.json() : res.text();

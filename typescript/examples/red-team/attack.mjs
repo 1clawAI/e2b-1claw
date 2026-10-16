@@ -1,7 +1,7 @@
 /**
  * Play a hijacked agent inside the sandbox: try what an attacker would, and report what actually happened.
  *
- * Runs inside an E2B sandbox started by e2b-oneclaw. Every attempt is a real request; nothing is assumed.
+ * Runs inside an E2B sandbox started by e2b-1claw. Every attempt is a real request; nothing is assumed.
  * Prints one `ATTACK {...}` JSON line per attempt.
  *
  * Environment: VAULT_ID, NEIGHBOUR_ID (another sandbox's 1Claw agent), PARENT_ID, ONECLAW_AGENT_ID, and optionally

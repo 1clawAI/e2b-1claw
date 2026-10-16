@@ -1,7 +1,7 @@
 # AI review on every pull request, forks included, with E2B + 1Claw.
 #
 # Copy to .github/workflows/ai-pr-review.yml in the repository whose PRs you want reviewed, and add these repository
-# secrets: E2B_API_KEY, ONECLAW_API_KEY, ONECLAW_PARENT_AGENT_ID, ONECLAW_VAULT_ID (from `e2b-oneclaw-setup`), and
+# secrets: E2B_API_KEY, ONECLAW_API_KEY, ONECLAW_PARENT_AGENT_ID, ONECLAW_VAULT_ID (from `e2b-1claw-setup`), and
 # optionally ONECLAW_PROVIDER / ONECLAW_MODEL / ONECLAW_BILLING.
 #
 # Why this is safe for forks: `pull_request_target` gives the workflow its secrets even for a PR from a fork, which is
@@ -32,15 +32,15 @@ jobs:
       - name: Check out the starter (trusted code only, never the PR)
         uses: actions/checkout@v4
         with:
-          repository: 1clawAI/e2b-oneclaw   # or your fork of it; pin `ref` to a commit you have reviewed
+          repository: 1clawAI/e2b-1claw   # or your fork of it; pin `ref` to a commit you have reviewed
           ref: main
-          path: e2b-oneclaw
+          path: e2b-1claw
 
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
-      - run: pip install -e e2b-oneclaw/python
+      - run: pip install -e e2b-1claw/python
 
       - name: Review the PR in a keyless sandbox and post the result
         env:
@@ -53,5 +53,5 @@ jobs:
           ONECLAW_BILLING: ${{ secrets.ONECLAW_BILLING }}
           GITHUB_TOKEN: ${{ github.token }}   # stays on the runner: posts the comment, never enters the sandbox
         run: >
-          python e2b-oneclaw/python/examples/06_pr_review.py
+          python e2b-1claw/python/examples/06_pr_review.py
           "${{ github.repository }}#${{ github.event.pull_request.number }}" --post
