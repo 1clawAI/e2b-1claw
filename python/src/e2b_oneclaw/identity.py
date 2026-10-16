@@ -61,19 +61,27 @@ def mint_token(agent_id: str, api_key: str) -> str:
 
 def create_identity(client, parent_agent_id: str, vault_id: str, *, name: str | None = None,
                     token_ttl_seconds: int = 300, secret_paths: tuple[str, ...] = ("providers/**",),
-                    description: str = "") -> SandboxIdentity:
+                    description: str = "", memory_enabled: bool = False,
+                    memory_namespaces: list[str] | None = None) -> SandboxIdentity:
     """Create a child agent for one sandbox.
 
     `secret_paths` are the vault paths the child may use. Shroud needs the model provider's key, so the default is
-    `providers/**`; give the child nothing else unless the sandbox needs it."""
+    `providers/**`; give the child nothing else unless the sandbox needs it. Set `memory_enabled` to give the child
+    durable 1Claw memory, which it needs to read or write a whiteboard (off by default). `memory_namespaces` restricts
+    that memory to the given namespaces; otherwise enabling memory allowlists only the child's own `child:<id>`."""
     name = name or f"e2b-{time.strftime('%m%d-%H%M%S')}-{secrets.token_hex(2)}"
     created = _check(client.agents.create_child(parent_agent_id, name, description=description or "E2B sandbox",
                                                 vault_ids=[vault_id]), "create the sandbox's child agent")
     agent_id, api_key = created["agent"]["id"], created["api_key"]
     identity = SandboxIdentity(agent_id, name, vault_id, token="", api_key=api_key)
     try:
-        # A child's token lifetime can only be set after it exists.
-        _check(client.agents.update(agent_id, token_ttl_seconds=token_ttl_seconds), "set the token lifetime")
+        # A child's token lifetime (and memory, if the caller wants a whiteboard) can only be set after it exists.
+        update = {"token_ttl_seconds": token_ttl_seconds}
+        if memory_enabled:
+            update["memory_enabled"] = True
+        if memory_namespaces is not None:
+            update["memory_namespace_allowlist"] = memory_namespaces
+        _check(client.agents.update(agent_id, **update), "set the token lifetime")
         for path in secret_paths:
             pol = _check(client.policies.create(vault_id, principal_type="agent", principal_id=agent_id,
                                                 secret_path_pattern=path, permissions=["read"]), f"grant {path}")

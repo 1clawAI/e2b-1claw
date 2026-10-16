@@ -42,6 +42,10 @@ export interface SandboxOptions {
   /** Upload the in-sandbox helpers (JavaScript and Python) to /home/user/.oneclaw. */
   installHelper?: boolean;
   metadata?: Record<string, string>;
+  /** Give this sandbox's agent durable 1Claw memory (off by default). Needed for a whiteboard. */
+  memoryEnabled?: boolean;
+  /** Restrict this agent's memory to these namespaces (the board). Otherwise memory is allowlisted to `child:<id>`. */
+  memoryNamespaces?: string[];
 }
 
 interface Live {
@@ -101,7 +105,7 @@ export class OneClaw {
     };
 
     const secretPaths = opts.secretPaths ?? (s.tokenBilling ? [] : ["providers/**"]);
-    const identity = await createIdentity(this.client, s.parentAgentId!, s.vaultId!, { name: opts.name, tokenTtlSeconds, secretPaths });
+    const identity = await createIdentity(this.client, s.parentAgentId!, s.vaultId!, { name: opts.name, tokenTtlSeconds, secretPaths, memoryEnabled: opts.memoryEnabled, memoryNamespaces: opts.memoryNamespaces });
     lap("1Claw agent");
     const secretName = `oneclaw-${identity.agentId.slice(0, 8)}-${randomBytes(3).toString("hex")}`;
     let sbx: Sandbox | undefined;

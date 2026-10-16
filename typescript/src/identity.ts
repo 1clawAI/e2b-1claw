@@ -51,6 +51,10 @@ export interface IdentityOptions {
   /** Vault paths the child may use. Shroud needs the model provider's key, hence the default. */
   secretPaths?: string[];
   description?: string;
+  /** Give the child durable 1Claw memory (off by default). Needed to read or write a whiteboard. */
+  memoryEnabled?: boolean;
+  /** Restrict the child's memory to these namespaces. Enabling memory otherwise allowlists only its own `child:<id>`. */
+  memoryNamespaces?: string[];
 }
 
 export async function createIdentity(client: OneclawHttp, parentAgentId: string, vaultId: string, opts: IdentityOptions = {}): Promise<SandboxIdentity> {
@@ -63,8 +67,11 @@ export async function createIdentity(client: OneclawHttp, parentAgentId: string,
     "create the sandbox's child agent", { name, description: opts.description ?? "E2B sandbox", vault_ids: [vaultId] });
   const identity: SandboxIdentity = { agentId: created.agent.id, name, vaultId, token: "", apiKey: created.api_key, expiresAt: 0, policyIds: [] };
   try {
-    // A child's token lifetime can only be set after it exists.
-    await call(client, "PATCH", `/v1/agents/${identity.agentId}`, "set the token lifetime", { token_ttl_seconds: opts.tokenTtlSeconds ?? 300 });
+    // A child's token lifetime (and memory, if the caller wants a whiteboard) can only be set after it exists.
+    const patch: Record<string, unknown> = { token_ttl_seconds: opts.tokenTtlSeconds ?? 300 };
+    if (opts.memoryEnabled) patch.memory_enabled = true;
+    if (opts.memoryNamespaces) patch.memory_namespace_allowlist = opts.memoryNamespaces;
+    await call(client, "PATCH", `/v1/agents/${identity.agentId}`, "set the token lifetime", patch);
     for (const path of opts.secretPaths ?? ["providers/**"]) {
       const pol = await call<{ id?: string; policy?: { id: string } }>(client, "POST", `/v1/vaults/${vaultId}/policies`, `grant ${path}`,
         { secret_path_pattern: path, principal_type: "agent", principal_id: identity.agentId, permissions: ["read"] });

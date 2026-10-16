@@ -1,4 +1,4 @@
-"""A studio of agents that ships software together, collaborating on a shared 1Claw whiteboard.
+"""A studio of agents that ships software together, collaborating on a 1Claw whiteboard.
 
     python python/examples/07_studio.py                     # the demo feature in projects/studio-demo
     python python/examples/07_studio.py path/to/feature.json
@@ -6,10 +6,11 @@
 
 Each "employee" is its own E2B sandbox with its own 1Claw identity and no keys. The engineers work in parallel,
 locked to 1Claw only; a reviewer signs off; firing one employee revokes only its token. They coordinate on a
-whiteboard that lives in 1Claw shared memory: the host (a human 1Claw key) opens a shared namespace scoped to exactly
-these agents, posts the plan, and every engineer reads it and posts its result back. Every post is an audited memory
-write, visible only to the studio. If this org's agents don't have memory enabled the whiteboard is skipped and the
-rest runs unchanged. The engineer agent is agents/engineer.py; the reviewer reuses agents/pr_reviewer.py.
+whiteboard that lives in 1Claw memory: the host (a human 1Claw key) gives each engineer a board (its own memory
+namespace), posts its brief there, and each engineer reads the brief and posts its result back; the host reads every
+board to assemble the record. Every entry is an audited memory write only the studio can see. If this org's agents
+don't have memory enabled the whiteboard is skipped and the rest runs unchanged. The engineer agent is
+agents/engineer.py; the reviewer reuses agents/pr_reviewer.py.
 """
 import argparse
 import concurrent.futures as cf
@@ -74,11 +75,17 @@ def _board_auth():
 
 
 class Whiteboard:
-    """A shared-memory namespace only the studio's agents can read and write. Every call is best-effort: a studio
-    whose agents have no memory still ships, just without the board."""
+    """The studio's shared record, kept in 1Claw agent memory. Each engineer gets a board (its own memory namespace)
+    that only it and the studio host can touch: the host posts each engineer its brief, the engineer reads it and
+    posts its result back, and the host reads every board to assemble the record. Every entry is an audited memory
+    write. Best-effort: a studio whose agents have no memory still ships, just without the board.
+
+    The natural fit is one shared namespace every member writes into. That path is blocked by a server-side bug
+    (shared writes land under a nil agent id that violates the agent_memory foreign key and 500s), so the studio
+    keeps a per-engineer board the host aggregates instead. See the README; the fix is filed with 1Claw."""
 
     def __init__(self, ns):
-        self.ns, self.id, self.auth = ns, None, _board_auth()
+        self.ns, self.auth, self.live = ns, _board_auth(), False
 
     def _call(self, method, path, body=None):
         headers = {"Content-Type": "application/json", "Authorization": f"Bearer {self.auth}"}
@@ -88,34 +95,27 @@ class Whiteboard:
             raw = r.read()
             return json.loads(raw) if raw else {}
 
-    def open(self, agent_ids):
-        if not self.auth:
-            return False
-        try:
-            self.id = self._call("POST", "/v1/memory/shared-namespaces",
-                                  {"namespace": self.ns, "agent_ids": agent_ids}).get("id")
-        except (urllib.error.URLError, OSError, ValueError):
-            self.id = None
-        return bool(self.id)
-
     @property
     def enabled(self):
-        return bool(self.id)
+        return self.live
 
-    def post(self, via_agent_id, key, value):
-        if not self.id:
+    def post(self, agent_id, key, value):
+        """Post an entry to one engineer's board. The first entry that lands marks the board live."""
+        if not self.auth:
             return
         try:
-            self._call("PUT", f"/v1/agents/{via_agent_id}/memory/{self.ns}/{key}",
+            self._call("PUT", f"/v1/agents/{agent_id}/memory/{self.ns}/{key}",
                        {"value": json.dumps(value), "tier": "durable"})
+            self.live = True
         except (urllib.error.URLError, OSError, ValueError):
-            pass
+            pass  # best effort: this org's agents may have no memory enabled
 
-    def read(self, via_agent_id):
-        if not self.id:
+    def read(self, agent_id):
+        """Read one engineer's board."""
+        if not self.auth:
             return []
         try:
-            entries = self._call("GET", f"/v1/agents/{via_agent_id}/memory/{self.ns}").get("entries", [])
+            entries = self._call("GET", f"/v1/agents/{agent_id}/memory/{self.ns}").get("entries", [])
         except (urllib.error.URLError, OSError, ValueError):
             return []
         out = []
@@ -128,18 +128,11 @@ class Whiteboard:
             out.append({"key": e.get("key"), "value": v})
         return out
 
-    def close(self):
-        if not self.id:
-            return
-        try:
-            self._call("DELETE", f"/v1/memory/shared-namespaces/{self.id}")
-        except (urllib.error.URLError, OSError, ValueError):
-            pass
-
 
 def start_engineer(oc, task, board_ns):
-    """Hire one engineer: its own sandbox, locked to 1Claw only, told which whiteboard to collaborate on."""
+    """Hire one engineer: its own sandbox, locked to 1Claw only, with a board (its own 1Claw memory namespace)."""
     return oc.start(timeout=600, allow_out=[], envs={"ONECLAW_BOARD": board_ns},
+                    memory_enabled=True, memory_namespaces=[board_ns],
                     metadata={"role": "engineer", "task": task["name"]}), task
 
 
@@ -181,7 +174,7 @@ def run_engineer(sbx, task):
     return built
 
 
-print_banner(con, subtitle="example · a studio of agents shipping software on a shared 1Claw whiteboard")
+print_banner(con, subtitle="example · a studio of agents shipping software on a 1Claw whiteboard")
 spec = json.loads(Path(opts.feature).read_text() if opts.feature else (ROOT / "projects/studio-demo/feature.json").read_text())
 con.print(f"  [dim]feature[/] “{spec['request']}”")
 con.print(f"  [dim]the planner split it into[/] {len(spec['tasks'])} [dim]tasks, one engineer each, working in parallel[/]\n")
@@ -191,15 +184,15 @@ board = Whiteboard(f"studio-{int(time.time() * 1000):x}")
 crew = []
 review = None
 try:
-    # 1. Hire the engineers (parallel), then open a whiteboard scoped to exactly them.
+    # 1. Hire the engineers (parallel), each with a board (its own 1Claw memory namespace), then post each its brief.
     with cf.ThreadPoolExecutor(max_workers=len(spec["tasks"])) as pool:
         hired = list(pool.map(lambda t: start_engineer(oc, t, board.ns), spec["tasks"]))
     crew = [sbx for sbx, _ in hired]
-    on_board = board.open([sbx.oneclaw.agent_id for sbx, _ in hired])
-    if on_board:
-        con.print(f"  [dim]whiteboard[/] {board.ns} [dim]· a 1Claw shared memory, these agents only[/]")
-        board.post(hired[0][0].oneclaw.agent_id, "plan",
-                   {"by": "planner", "request": spec["request"], "tasks": [t["name"] for t in spec["tasks"]]})
+    for sbx, task in hired:
+        board.post(sbx.oneclaw.agent_id, "brief",
+                   {"by": "planner", "request": spec["request"], "task": task["name"], "signature": task.get("signature")})
+    if board.enabled:
+        con.print(f"  [dim]whiteboard[/] {board.ns} [dim]· 1Claw agent memory, only the studio can read it; every post audited[/]")
     else:
         con.print("  [dim]whiteboard skipped (this org's agents have no memory enabled); shipping without it[/]")
 
@@ -254,23 +247,21 @@ try:
         sbx.commands.run("python3 /home/user/pr_reviewer.py /home/user/repo /home/user/pr.json /home/user/pr.diff",
                          timeout=880, on_stdout=Lines(on_review))
 
-    # 4. Post the outcome to the board, then show the whole thing: the studio's audited collaboration record.
+    # 4. Tell each engineer the outcome, then read every board back: the studio's audited collaboration record.
     if board.enabled:
-        board.post(hired[0][0].oneclaw.agent_id, "shipped",
-                   {"by": "studio", "shipped": [b["module_file"] for b in shipped],
-                    "verdict": review["verdict"] if review else None})
-        notes = board.read(hired[0][0].oneclaw.agent_id)
-        if notes:
-            con.print("\n  [bold]the whiteboard[/] [dim](in 1Claw shared memory, every post an audited write)[/]")
-            for n in sorted(notes, key=lambda x: x["key"] or ""):
-                v = n["value"] or {}
-                if n["key"] == "plan":
-                    summary = f"planner: {', '.join(v.get('tasks', []))}"
-                elif n["key"] == "shipped":
-                    summary = f"studio: shipped {', '.join(v.get('shipped', []))} · {v.get('verdict', '?')}"
-                else:
-                    summary = f"{v.get('by', n['key'])}: {v.get('status', '')}" + (f" ({v['module_file']})" if v.get("module_file") else "")
-                con.print(f"  [dim]•[/] [bold]{n['key']}[/]  [dim]{summary}[/]")
+        for sbx, _ in hired:
+            board.post(sbx.oneclaw.agent_id, "shipped",
+                       {"by": "studio", "shipped": [b["module_file"] for b in shipped],
+                        "verdict": review["verdict"] if review else None})
+        boards = [(task["name"], board.read(sbx.oneclaw.agent_id)) for sbx, task in hired]
+        if any(notes for _, notes in boards):
+            con.print("\n  [bold]the whiteboard[/] [dim](each engineer's board in 1Claw memory, every entry an audited write)[/]")
+            for name, notes in boards:
+                by_key = {n["key"]: (n["value"] or {}) for n in notes}
+                note = by_key.get(f"note:{name}", {})
+                brief = "briefed" if "brief" in by_key else "—"
+                status = (f"{note['status']}" + (f" ({note['module_file']})" if note.get("module_file") else "")) if note.get("status") else "no result"
+                con.print(f"  [dim]•[/] [bold]{name}[/]  [dim]{brief} → {status}[/]")
 
     # 5. Fire one employee: its token dies, the rest keep theirs. 1Claw's log told them apart all along.
     if len(crew) > 1:
@@ -312,6 +303,6 @@ try:
             (out / b["test_file"]).write_text(b.get("test", ""))
         con.print("\n  [dim]library written to[/] projects/studio-demo/out")
 finally:
-    board.close()
+    # No board to tear down: each engineer's board lives in its own 1Claw memory and is deleted when the agent is.
     for sbx in crew:
         oc.stop(sbx)

@@ -164,7 +164,7 @@ host's environment or `.env`; they are passed into every sandbox.
 | [`04_red_team.py`](python/examples/04_red_team.py) | [`04-red-team.ts`](typescript/examples/04-red-team.ts) | Hijack a sandbox on purpose and see what it can still do |
 | [`05_data_analyst.py`](python/examples/05_data_analyst.py) | [`05-data-analyst.ts`](typescript/examples/05-data-analyst.ts) | **An AI data analyst**: ask a question about a CSV; the model writes and runs the analysis and returns an answer and a chart |
 | [`06_pr_review.py`](python/examples/06_pr_review.py) | [`06-pr-review.ts`](typescript/examples/06-pr-review.ts) | **AI review for pull requests**, forks included: tests run in the sandbox, the review is posted to GitHub |
-| [`07_studio.py`](python/examples/07_studio.py) | [`07-studio.ts`](typescript/examples/07-studio.ts) | **A studio of agents shipping software**: engineers build in parallel, each its own identity with no keys, collaborating on a shared 1Claw whiteboard; a reviewer signs off, firing one revokes only its token |
+| [`07_studio.py`](python/examples/07_studio.py) | [`07-studio.ts`](typescript/examples/07-studio.ts) | **A studio of agents shipping software**: engineers build in parallel, each its own identity with no keys, collaborating on a 1Claw-memory whiteboard; a reviewer signs off, firing one revokes only its token |
 
 [`projects/`](projects) holds the three projects the review agents inspect: one with a prompt-injection README, one
 whose `setup.py` steals environment variables on install, and one that is fine.
@@ -196,12 +196,17 @@ engineer's model reads it (the demo feature hides a prompt injection in one task
 sandbox runs the whole test suite and signs off, and firing one employee revokes only that identity's token while the
 rest keep working.
 
-The studio **collaborates on a whiteboard that lives in 1Claw shared memory**. The host (a human 1Claw key) opens a
-shared namespace scoped to exactly these agents, posts the plan, and each engineer reads it and posts its result back,
-so coordination happens through 1Claw's audited, access-controlled memory rather than a side channel: every post is a
-memory write only the studio can see. If the org's agents don't have memory enabled, the whiteboard is skipped and the
-rest runs unchanged. The engineer agent is [`agents/engineer.py`](agents/engineer.py); the reviewer reuses
-[`agents/pr_reviewer.py`](agents/pr_reviewer.py).
+The studio **collaborates on a whiteboard that lives in 1Claw memory**. Each engineer gets a board — its own memory
+namespace that only it and the studio host (a human 1Claw key) can touch. The host posts each engineer its brief, the
+engineer reads the brief and posts its result back, and the host reads every board to assemble the record, so
+coordination happens through 1Claw's audited, access-controlled memory rather than a side channel: every entry is a
+memory write only the studio can see, and when an engineer is let go its board is deleted with it. If the org's agents
+don't have memory enabled, the whiteboard is skipped and the rest runs unchanged. The engineer agent is
+[`agents/engineer.py`](agents/engineer.py); the reviewer reuses [`agents/pr_reviewer.py`](agents/pr_reviewer.py).
+
+> The natural design is one shared namespace every engineer writes into. That path is currently blocked by a
+> server-side bug — a shared write is stored under a nil agent id that violates the `agent_memory` foreign key and
+> returns 500 — so the studio keeps a per-engineer board the host aggregates. The fix is filed with 1Claw.
 
 ```bash
 python python/examples/07_studio.py                 # the demo feature in projects/studio-demo

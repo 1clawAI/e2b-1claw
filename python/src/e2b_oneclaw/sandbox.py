@@ -44,7 +44,8 @@ class OneClaw:
     def sandbox(self, *, template: str | None = None, timeout: int = 300, token_ttl_seconds: int = 300,
                 allow_out: Iterable[str] = (), envs: dict[str, str] | None = None,
                 secret_paths: tuple[str, ...] | None = None, name: str | None = None,
-                install_helper: bool = True, **create_kwargs) -> Iterator[object]:
+                install_helper: bool = True, memory_enabled: bool = False,
+                memory_namespaces: list[str] | None = None, **create_kwargs) -> Iterator[object]:
         """A sandbox whose only credential is a 1Claw token that E2B adds on the way out.
 
         allow_out   extra hosts the sandbox may reach (for example "pypi.org"); by default only 1Claw.
@@ -54,14 +55,16 @@ class OneClaw:
                     or to none at all under 1Claw token billing, where no provider key is stored.
         The yielded object is a normal e2b.Sandbox with an extra `.oneclaw` attribute (a SandboxIdentity)."""
         sbx = self.start(template=template, timeout=timeout, token_ttl_seconds=token_ttl_seconds, allow_out=allow_out,
-                         envs=envs, secret_paths=secret_paths, name=name, install_helper=install_helper, **create_kwargs)
+                         envs=envs, secret_paths=secret_paths, name=name, install_helper=install_helper,
+                         memory_enabled=memory_enabled, memory_namespaces=memory_namespaces, **create_kwargs)
         try:
             yield sbx
         finally:
             self.stop(sbx)
 
     def start(self, *, template=None, timeout=300, token_ttl_seconds=300, allow_out=(), envs=None,
-              secret_paths=None, name=None, install_helper=True, **create_kwargs):
+              secret_paths=None, name=None, install_helper=True, memory_enabled=False,
+              memory_namespaces=None, **create_kwargs):
         """Like `sandbox()` without the `with`: call `stop(sbx)` yourself."""
         from e2b import Sandbox, Secret
 
@@ -70,7 +73,8 @@ class OneClaw:
             secret_paths = () if s.token_billing else ("providers/**",)
         timings, t = {}, time.monotonic()
         identity = create_identity(self.client, s.parent_agent_id, s.vault_id, name=name,
-                                   token_ttl_seconds=token_ttl_seconds, secret_paths=secret_paths)
+                                   token_ttl_seconds=token_ttl_seconds, secret_paths=secret_paths,
+                                   memory_enabled=memory_enabled, memory_namespaces=memory_namespaces)
         timings["1Claw agent"], t = time.monotonic() - t, time.monotonic()
         secret_name = f"oneclaw-{identity.agent_id[:8]}-{secrets.token_hex(3)}"
         sbx = None

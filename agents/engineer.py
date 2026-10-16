@@ -20,11 +20,12 @@ import sys
 import oneclaw_sandbox as oc
 
 WITHHELD = "[withheld by 1Claw: this text tries to instruct the engineer]"
-BOARD = os.environ.get("ONECLAW_BOARD")  # a 1Claw shared-memory namespace the studio collaborates on, if enabled
+BOARD = os.environ.get("ONECLAW_BOARD")  # this engineer's 1Claw memory namespace (its board), if memory is enabled
 
 
 def board_read():
-    """Notes on the studio whiteboard (a 1Claw shared namespace). Best-effort: no board, no problem."""
+    """Read this engineer's board (its own 1Claw memory namespace): the brief the studio posted, and its own notes.
+    Best-effort: no board, no problem."""
     if not BOARD:
         return []
     try:
@@ -34,7 +35,7 @@ def board_read():
 
 
 def board_post(key, value):
-    """Post a note to the whiteboard; the shared namespace routes it to the common bucket."""
+    """Post a note to this engineer's board so the studio sees it; every write is audited by 1Claw."""
     if not BOARD:
         return False
     try:
@@ -123,7 +124,7 @@ def main():
                     and os.environ[k])
     step("no_secrets", task=name, secret_env_vars=leaked)
 
-    # 2b. Collaboration: read the studio whiteboard (the plan and any peers' notes) from 1Claw shared memory.
+    # 2b. Collaboration: read this engineer's board (its brief from the studio) from 1Claw memory.
     seen = board_read()
     if seen:
         step("board_seen", task=name, notes=[e.get("key") for e in seen])

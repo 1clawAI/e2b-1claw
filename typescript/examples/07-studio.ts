@@ -1,5 +1,5 @@
 /**
- * A studio of agents that ships software together, collaborating on a shared 1Claw whiteboard.
+ * A studio of agents that ships software together, collaborating on a 1Claw whiteboard.
  *
  *     npx tsx examples/07-studio.ts                     # the demo feature in ../projects/studio-demo (needs 1Claw creds)
  *     npx tsx examples/07-studio.ts path/to/feature.json
@@ -7,11 +7,11 @@
  *
  * Each "employee" is its own E2B sandbox with its own 1Claw identity and no keys. The engineers work in parallel,
  * locked to 1Claw only; a reviewer signs off; firing one employee revokes only its token. They coordinate on a
- * whiteboard that lives in 1Claw shared memory: the host (a human 1Claw key) opens a shared namespace scoped to
- * exactly these agents, posts the plan, and every engineer reads it and posts its result back. Every post is an
- * audited memory write, visible only to the studio. If this org's agents don't have memory enabled the whiteboard
- * is skipped and the rest runs unchanged. The engineer agent is ../agents/engineer.py; the reviewer reuses
- * ../agents/pr_reviewer.py.
+ * whiteboard that lives in 1Claw memory: the host (a human 1Claw key) gives each engineer a board (its own memory
+ * namespace), posts its brief there, and each engineer reads the brief and posts its result back; the host reads
+ * every board to assemble the record. Every entry is an audited memory write only the studio can see. If this org's
+ * agents don't have memory enabled the whiteboard is skipped and the rest runs unchanged. The engineer agent is
+ * ../agents/engineer.py; the reviewer reuses ../agents/pr_reviewer.py.
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -58,47 +58,47 @@ async function statusFromOutside(token: string): Promise<number> {
   return res.status;
 }
 
-// ── the 1Claw whiteboard: a shared memory namespace only these agents can read and write ───────────────────────────
-// The host is a human 1Claw key, so it may open a shared namespace (agents may not); each agent then reads and writes
-// it from its own route, and writes land in the shared bucket. Every call here is best-effort: a studio whose agents
+// ── the 1Claw whiteboard: the studio's shared record, kept in 1Claw agent memory ────────────────────────────────────
+// Each engineer gets a durable memory namespace (the board) that only it and the studio host can touch: the host (a
+// human 1Claw key) posts each engineer its brief, the engineer reads it and posts its result back, and the host reads
+// every engineer's board to assemble the whole thing. Every entry is an audited 1Claw memory write, and when an
+// engineer is let go its board is deleted with it (the entries cascade). Best-effort throughout: a studio whose agents
 // have no memory still ships, just without the board.
+//
+// The natural fit is one shared namespace every member writes into. That path is blocked by a server-side bug (shared
+// writes land under a nil agent id that violates the agent_memory foreign key and 500s), so the studio keeps a
+// per-engineer board the host aggregates instead. See the README; the fix is filed with 1Claw.
 class Whiteboard {
-  private id?: string;
+  private live = false;
   constructor(private oc: OneClaw, readonly ns: string) {}
   private api(method: string, path: string, body?: unknown): Promise<any> {
     const client: any = (this.oc as any).client;
     return client.http.request(method, path, body === undefined ? undefined : { body });
   }
-  /** Open the board over these agents. Returns false (and leaves the board disabled) if memory is unavailable. */
-  async open(agentIds: string[]): Promise<boolean> {
+  get enabled() { return this.live; }
+  /** Post an entry to one engineer's board. The first entry that lands marks the board live. */
+  async post(agentId: string, key: string, value: unknown): Promise<void> {
     try {
-      const r = await this.api("POST", "/v1/memory/shared-namespaces", { namespace: this.ns, agent_ids: agentIds });
-      this.id = r?.data?.id;
-      return !!this.id;
-    } catch { return false; }
+      await this.api("PUT", `/v1/agents/${agentId}/memory/${this.ns}/${key}`, { value: JSON.stringify(value), tier: "durable" });
+      this.live = true;
+    } catch { /* best effort: this org's agents may have no memory enabled */ }
   }
-  get enabled() { return !!this.id; }
-  /** Post a note, routed through any member agent; the shared namespace puts it in the common bucket. */
-  async post(viaAgentId: string, key: string, value: unknown): Promise<void> {
-    if (!this.id) return;
-    try { await this.api("PUT", `/v1/agents/${viaAgentId}/memory/${this.ns}/${key}`, { value: JSON.stringify(value), tier: "durable" }); } catch { /* best effort */ }
-  }
-  async read(viaAgentId: string): Promise<BoardNote[]> {
-    if (!this.id) return [];
+  /** Read one engineer's board. */
+  async read(agentId: string): Promise<BoardNote[]> {
     try {
-      const r = await this.api("GET", `/v1/agents/${viaAgentId}/memory/${this.ns}`);
-      return (r?.data?.entries ?? []).map((e: any) => ({ key: e.key, value: safeParse(e.value) }));
+      const r = await this.api("GET", `/v1/agents/${agentId}/memory/${this.ns}`);
+      const entries = r?.entries ?? r?.data?.entries ?? [];
+      return entries.map((e: any) => ({ key: e.key, value: safeParse(e.value) }));
     } catch { return []; }
-  }
-  async close(): Promise<void> {
-    if (!this.id) return;
-    try { await this.api("DELETE", `/v1/memory/shared-namespaces/${this.id}`); } catch { /* best effort */ }
   }
 }
 function safeParse(v: any) { try { return typeof v === "string" ? JSON.parse(v) : v; } catch { return v; } }
 
 async function startEngineer(oc: OneClaw, task: Task, board: string): Promise<{ sbx: OneClawSandbox; task: Task }> {
-  const sbx = await oc.start({ timeout: 600, allowOut: [], envs: { ONECLAW_BOARD: board }, metadata: { role: "engineer", task: task.name } });
+  const sbx = await oc.start({
+    timeout: 600, allowOut: [], envs: { ONECLAW_BOARD: board },
+    memoryEnabled: true, memoryNamespaces: [board], metadata: { role: "engineer", task: task.name },
+  });
   return { sbx, task };
 }
 
@@ -130,7 +130,7 @@ async function runEngineer(sbx: OneClawSandbox, task: Task): Promise<Built> {
   return built;
 }
 
-console.log(banner("example · a studio of agents shipping software on a shared 1Claw whiteboard"));
+console.log(banner("example · a studio of agents shipping software on a 1Claw whiteboard"));
 const spec: Feature = JSON.parse(readFileSync(args[0] ? args[0] : join(root, "projects/studio-demo/feature.json"), "utf8"));
 console.log(`  ${c.dim("feature")} “${spec.request}”`);
 console.log(`  ${c.dim("the planner split it into")} ${spec.tasks.length} ${c.dim("tasks, one engineer each, working in parallel\n")}`);
@@ -140,14 +140,14 @@ const board = new Whiteboard(oc, `studio-${Date.now().toString(36)}`);
 const crew: OneClawSandbox[] = [];
 let review: Review | undefined;
 try {
-  // 1. Hire the engineers (parallel), then open a whiteboard scoped to exactly them.
+  // 1. Hire the engineers (parallel), each with a board (its own 1Claw memory namespace), then post each its brief.
   const hired = await Promise.all(spec.tasks.map((t) => startEngineer(oc, t, board.ns)));
   for (const { sbx } of hired) crew.push(sbx);
-  const onBoard = await board.open(hired.map((h) => h.sbx.oneclaw.agentId));
-  console.log(onBoard
-    ? `  ${c.dim("whiteboard")} ${board.ns} ${c.dim("· a 1Claw shared memory, these agents only")}`
+  await Promise.all(hired.map((h) =>
+    board.post(h.sbx.oneclaw.agentId, "brief", { by: "planner", request: spec.request, task: h.task.name, signature: h.task.signature })));
+  console.log(board.enabled
+    ? `  ${c.dim("whiteboard")} ${board.ns} ${c.dim("· 1Claw agent memory, only the studio can read it; every post audited")}`
     : c.dim("  whiteboard skipped (this org's agents have no memory enabled); shipping without it"));
-  if (onBoard) await board.post(hired[0].sbx.oneclaw.agentId, "plan", { by: "planner", request: spec.request, tasks: spec.tasks.map((t) => t.name) });
 
   // 2. Engineers work in parallel: each reads the board, builds, posts back.
   const built = await Promise.all(hired.map((h) => runEngineer(h.sbx, h.task)));
@@ -193,18 +193,18 @@ try {
     });
   }, { timeout: 900, allowOut: REGISTRIES, metadata: { role: "reviewer" } });
 
-  // 4. Post the outcome to the board, then show the whole thing: the studio's audited collaboration record.
+  // 4. Tell each engineer the outcome, then read every board back: the studio's audited collaboration record.
   if (board.enabled) {
-    await board.post(hired[0].sbx.oneclaw.agentId, "shipped", { by: "studio", shipped: shipped.map((b) => b.module_file), verdict: review?.verdict });
-    const notes = await board.read(hired[0].sbx.oneclaw.agentId);
-    if (notes.length) {
-      console.log(`\n  ${c.bold("the whiteboard")} ${c.dim("(in 1Claw shared memory, every post an audited write)")}`);
-      for (const n of notes.sort((a, b) => a.key.localeCompare(b.key))) {
-        const v = n.value ?? {};
-        const summary = n.key === "plan" ? `planner: ${(v.tasks ?? []).join(", ")}`
-          : n.key === "shipped" ? `studio: shipped ${(v.shipped ?? []).join(", ")} · ${v.verdict ?? "?"}`
-          : `${v.by ?? n.key}: ${v.status ?? ""}${v.module_file ? ` (${v.module_file})` : ""}`;
-        console.log(`  ${c.dim("•")} ${c.bold(n.key)}  ${c.dim(summary)}`);
+    await Promise.all(hired.map((h) =>
+      board.post(h.sbx.oneclaw.agentId, "shipped", { by: "studio", verdict: review?.verdict, shipped: shipped.map((b) => b.module_file) })));
+    const boards = await Promise.all(hired.map(async (h) => ({ task: h.task.name, notes: await board.read(h.sbx.oneclaw.agentId) })));
+    if (boards.some((b) => b.notes.length)) {
+      console.log(`\n  ${c.bold("the whiteboard")} ${c.dim("(each engineer's board in 1Claw memory, every entry an audited write)")}`);
+      for (const b of boards) {
+        const note = b.notes.find((n) => n.key === `note:${b.task}`)?.value ?? {};
+        const brief = b.notes.find((n) => n.key === "brief") ? "briefed" : "—";
+        const status = note.status ? `${note.status}${note.module_file ? ` (${note.module_file})` : ""}` : "no result";
+        console.log(`  ${c.dim("•")} ${c.bold(b.task)}  ${c.dim(`${brief} → ${status}`)}`);
       }
     }
   }
@@ -243,6 +243,6 @@ try {
     console.log(`\n  ${c.dim("library written to")} projects/studio-demo/out`);
   }
 } finally {
-  await board.close();
+  // No board to tear down: each engineer's board lives in its own 1Claw memory and is deleted when the agent is.
   await Promise.all(crew.map((sbx) => oc.stop(sbx)));
 }
