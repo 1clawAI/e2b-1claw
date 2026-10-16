@@ -1,7 +1,10 @@
 # 1Claw for E2B: sandboxes that hold no keys
 
+An official [1Claw](https://1claw.co) starter: give every [E2B](https://e2b.dev) sandbox its own 1Claw identity, and
+no keys — in **Python** or **TypeScript**.
+
 > **Status: preview, still being improved.** It works end to end today (see `e2b-oneclaw-verify`), and fixes are
-> still landing. Shared privately for review; feedback welcome as issues.
+> still landing. Feedback welcome as issues.
 
 Your agent runs in an [E2B](https://e2b.dev) sandbox. Usually its API keys run in there with it, as environment
 variables that any code in the sandbox can read, and that a single poisoned README can talk the agent into sending
@@ -59,7 +62,7 @@ You need:
 - **Python 3.10+** or **Node 20+**, depending on the package you use.
 
 ```bash
-git clone https://github.com/forever8896/e2b-oneclaw.git && cd e2b-oneclaw
+git clone https://github.com/1clawAI/e2b-oneclaw.git && cd e2b-oneclaw
 
 echo "E2B_API_KEY=e2b_..."      >> .env
 echo "ONECLAW_API_KEY=1ck_..."  >> .env     # a 1Claw user API key from the dashboard. Instead of this line you can
